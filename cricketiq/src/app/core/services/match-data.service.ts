@@ -1,10 +1,14 @@
-import { Injectable } from '@angular/core';
-import { CricketMatch } from '../models/match.model';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { map, Observable } from 'rxjs';
+import { BigBallMatch, BigBallMatchesResponse } from '../models/bigball-api.model';
+import { CricketMatch, MatchFormat, MatchStatusType } from '../models/match.model';
 
 @Injectable({
   providedIn: 'root',
 })
 export class MatchDataService {
+  private readonly http = inject(HttpClient);
   private readonly matches: CricketMatch[] = [
     // ── 2026-04-17 (13 matches) ───────────────────────────────────────────
     {
@@ -531,5 +535,187 @@ export class MatchDataService {
 
   getAllMatches(): CricketMatch[] {
     return [...this.matches];
+  }
+
+  fetchLiveMatches(options?: {
+    league?: string;
+    status?: string;
+    date?: string;
+    limit?: number;
+  }): Observable<CricketMatch[]> {
+    let params = new HttpParams()
+      .set('sport', 'cricket')
+      .set('limit', String(options?.limit ?? 30));
+    if (options?.league) {
+      params = params.set('league', options.league);
+    }
+    if (options?.status) {
+      params = params.set('status', options.status);
+    }
+    if (options?.date) {
+      params = params.set('date', options.date);
+    }
+
+    return this.http
+      .get<BigBallMatchesResponse>('/api/matches', { params })
+      .pipe(map((response) => (response.data ?? []).map((item) => this.mapBigBallMatch(item))));
+  }
+
+  private mapBigBallMatch(raw: BigBallMatch): CricketMatch {
+    const kickoff = new Date(raw.kickoff_utc);
+    const hasValidDate = !Number.isNaN(kickoff.getTime());
+    const date = hasValidDate ? kickoff.toISOString().slice(0, 10) : '2026-12-26';
+    const displayStartTime = hasValidDate ? this.formatKickoff(kickoff) : raw.kickoff_utc;
+
+    const statusInfo = this.normalizeStatus(raw.status);
+    const homeScore = this.formatTeamScore(raw.linescore?.home, raw.score?.home ?? null);
+    const awayScore = this.formatTeamScore(raw.linescore?.away, raw.score?.away ?? null);
+
+    const homeShort = raw.home.short_name?.trim() || this.deriveInitials(raw.home.name);
+    const awayShort = raw.away.short_name?.trim() || this.deriveInitials(raw.away.name);
+
+    const note = this.buildMatchNote(raw, statusInfo.status);
+
+    const topPerformers: string[] = [];
+    if (raw.has_odds) {
+      topPerformers.push('Pre-match & live odds coverage available');
+    }
+    if (raw.broadcast) {
+      topPerformers.push(`Broadcast: ${raw.broadcast}`);
+    }
+    if (raw.linescore?.home?.length) {
+      topPerformers.push(`${raw.home.name} innings: ${raw.linescore.home.join(' & ')}`);
+    }
+    if (raw.linescore?.away?.length) {
+      topPerformers.push(`${raw.away.name} innings: ${raw.linescore.away.join(' & ')}`);
+    }
+
+    return {
+      id: raw.id,
+      league: (raw.league || 'CRICKET').toUpperCase(),
+      format: this.inferFormat(raw.league, raw.round),
+      date,
+      displayStartTime,
+      status: statusInfo.status,
+      isLive: statusInfo.isLive,
+      note,
+      homeTeam: {
+        name: raw.home.name,
+        shortName: homeShort,
+        score: homeScore,
+        badge: 'generic',
+        accentColor: '#3b82f6',
+        logoUrl: raw.home.logo_url,
+      },
+      awayTeam: {
+        name: raw.away.name,
+        shortName: awayShort,
+        score: awayScore,
+        badge: 'generic',
+        accentColor: '#22c55e',
+        logoUrl: raw.away.logo_url,
+      },
+      venue: raw.broadcast ? `Live on ${raw.broadcast}` : 'Official Match Feed',
+      toss: raw.round ? `Round: ${raw.round}` : 'Updated via BigBallSports API',
+      matchNumber: raw.round ?? undefined,
+      hasOdds: raw.has_odds,
+      broadcast: raw.broadcast,
+      topPerformers: topPerformers.length > 0 ? topPerformers : undefined,
+    };
+  }
+
+  private normalizeStatus(rawStatus: string): { status: MatchStatusType; isLive: boolean } {
+    const normalized = rawStatus.trim().toLowerCase();
+    if (['live', 'in_play', 'inplay', 'inprogress', 'in progress'].includes(normalized)) {
+      return { status: 'In play', isLive: true };
+    }
+    if (normalized.includes('break')) {
+      return { status: 'Innings break', isLive: true };
+    }
+    if (normalized === 'tea') {
+      return { status: 'Tea', isLive: true };
+    }
+    if (normalized === 'lunch') {
+      return { status: 'Lunch', isLive: true };
+    }
+    if (normalized === 'stumps') {
+      return { status: 'Stumps', isLive: true };
+    }
+    if (['finished', 'final', 'completed', 'ended'].includes(normalized)) {
+      return { status: 'Finished', isLive: false };
+    }
+    return { status: 'Upcoming', isLive: false };
+  }
+
+  private inferFormat(league: string, round: string | null): MatchFormat {
+    const text = `${league} ${round ?? ''}`.toLowerCase();
+    if (text.includes('test') || text.includes('shield') || text.includes('county') || text.includes('day')) {
+      return 'TEST';
+    }
+    if (text.includes('odi') || text.includes('one day') || text.includes('50')) {
+      return 'ODI';
+    }
+    return 'T20';
+  }
+
+  private formatTeamScore(innings?: number[], total?: number | null): string | undefined {
+    if (innings && innings.length > 1) {
+      return innings.join(' & ');
+    }
+    if (total !== null && total !== undefined) {
+      return String(total);
+    }
+    if (innings && innings.length === 1) {
+      return String(innings[0]);
+    }
+    return undefined;
+  }
+
+  private buildMatchNote(raw: BigBallMatch, status: MatchStatusType): string {
+    const homeScore = raw.score?.home;
+    const awayScore = raw.score?.away;
+
+    if (status === 'Finished' && typeof homeScore === 'number' && typeof awayScore === 'number') {
+      if (homeScore > awayScore) {
+        const margin = homeScore - awayScore;
+        return `${raw.home.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`;
+      }
+      if (awayScore > homeScore) {
+        const margin = awayScore - homeScore;
+        return `${raw.away.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`;
+      }
+      return 'Match tied';
+    }
+
+    if (status === 'In play' || status === 'Innings break' || status === 'Tea' || status === 'Lunch') {
+      return raw.has_odds ? 'Live in play · Odds available' : 'Live match in progress';
+    }
+
+    if (status === 'Upcoming') {
+      return raw.has_odds ? 'Upcoming fixture · Pre-match odds live' : 'Scheduled fixture';
+    }
+
+    return raw.round || raw.league;
+  }
+
+  private deriveInitials(name: string): string {
+    const words = name.trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      return words
+        .slice(0, 3)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+  }
+
+  private formatKickoff(date: Date): string {
+    const day = String(date.getUTCDate()).padStart(2, '0');
+    const monthNames = ['jan.', 'feb.', 'mar.', 'apr.', 'may', 'jun.', 'jul.', 'aug.', 'sep.', 'oct.', 'nov.', 'dec.'];
+    const month = monthNames[date.getUTCMonth()];
+    const hours = String(date.getUTCHours()).padStart(2, '0');
+    const mins = String(date.getUTCMinutes()).padStart(2, '0');
+    return `${day}. ${month} · ${hours}:${mins}`;
   }
 }

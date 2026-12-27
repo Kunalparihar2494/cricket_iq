@@ -43,6 +43,7 @@ export interface TeamScore {
   score?: string;
   badge: TeamBadgeKind;
   accentColor: string;
+  logoUrl?: string | null;
 }
 
 export interface MatchBattingStat {
@@ -79,6 +80,8 @@ export interface CricketMatch {
   venue: string;
   toss: string;
   matchNumber?: string;
+  hasOdds?: boolean;
+  broadcast?: string | null;
   topPerformers?: string[];
   battingSummary?: MatchBattingStat[];
   bowlingSummary?: MatchBowlingStat[];

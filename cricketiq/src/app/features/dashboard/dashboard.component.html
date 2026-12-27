@@ -3,19 +3,75 @@
 <main class="dashboard-page">
   <div class="dashboard-shell">
     <header class="dashboard-header">
-      <h1>Live Cricket Scores</h1>
-      <p class="subtitle">Updated {{ lastUpdated }} &middot; {{ matchCountLabel() }}</p>
+      <div class="header-row">
+        <div>
+          <h1>Live Cricket Scores</h1>
+          <p class="subtitle">
+            Updated {{ lastUpdated() }} &middot; {{ matchCountLabel() }}
+            <span
+              class="source-badge"
+              [class.source-live]="dataMode() === 'live'"
+            >
+              @if (dataMode() === 'live') {
+                <span class="source-dot" aria-hidden="true"></span>
+                Live API
+              } @else {
+                Sample data
+              }
+            </span>
+          </p>
+        </div>
+
+        <button
+          type="button"
+          class="refresh-btn"
+          [disabled]="isLoading()"
+          (click)="loadLiveMatches()"
+        >
+          <svg
+            class="btn-icon"
+            [class.spin]="isLoading()"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+          <span>{{ isLoading() ? 'Refreshing...' : 'Refresh' }}</span>
+        </button>
+      </div>
     </header>
 
+    @if (apiNotice()) {
+      <p class="notice-banner" role="status">{{ apiNotice() }}</p>
+    }
+
     <section class="filters-bar" aria-label="Filter matches">
-      <label class="date-field" aria-label="Select match date">
-        <input
-          type="date"
-          [ngModel]="selectedDate()"
-          (ngModelChange)="onDateChange($event)"
-          class="date-input"
-        />
-      </label>
+      <div class="date-group">
+        <label class="date-field" aria-label="Select match date">
+          <input
+            type="date"
+            [ngModel]="selectedDate()"
+            (ngModelChange)="onDateChange($event)"
+            class="date-input"
+          />
+        </label>
+        @if (selectedDate()) {
+          <button
+            type="button"
+            class="all-dates-btn"
+            (click)="clearDate()"
+            aria-label="Show all dates"
+          >
+            All dates
+          </button>
+        }
+      </div>
 
       <div class="search-field">
         <input
@@ -60,6 +116,7 @@
                       [kind]="match.homeTeam.badge"
                       [shortName]="match.homeTeam.shortName"
                       [accentColor]="match.homeTeam.accentColor"
+                      [logoUrl]="match.homeTeam.logoUrl"
                     />
                     <span class="team-name">{{ match.homeTeam.name }}</span>
                   </div>
@@ -74,6 +131,7 @@
                       [kind]="match.awayTeam.badge"
                       [shortName]="match.awayTeam.shortName"
                       [accentColor]="match.awayTeam.accentColor"
+                      [logoUrl]="match.awayTeam.logoUrl"
                     />
                     <span class="team-name">{{ match.awayTeam.name }}</span>
                   </div>
@@ -135,10 +193,10 @@
       <section class="empty-state">
         <p class="empty-title">No matches found</p>
         <p class="empty-subtitle">
-          Try another search term or pick a date with scheduled matches ({{ availableDates.join(', ') }}).
+          Try another search term or pick a date with scheduled matches ({{ availableDates().join(', ') }}).
         </p>
         <button type="button" class="reset-btn" (click)="resetFilters()">
-          Show {{ defaultDate }} matches
+          Reset filters
         </button>
       </section>
     }
