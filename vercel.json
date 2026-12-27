@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm --prefix cricketiq ci",
+  "buildCommand": "npm --prefix cricketiq run build",
+  "outputDirectory": "cricketiq/dist/cricketiq/browser",
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
