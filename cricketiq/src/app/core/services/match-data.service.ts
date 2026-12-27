@@ -607,6 +607,7 @@ export class MatchDataService {
       league: (raw.league || 'CRICKET').toUpperCase(),
       format: this.inferFormat(raw.league, raw.round),
       date,
+      kickoffUtc: raw.kickoff_utc,
       displayStartTime,
       status: statusInfo.status,
       isLive: statusInfo.isLive,

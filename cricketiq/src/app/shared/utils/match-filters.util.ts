@@ -60,7 +60,9 @@ export function extractLeagueOptions(matches: CricketMatch[]): string[] {
 }
 
 export function extractDateOptions(matches: CricketMatch[]): string[] {
-  return Array.from(new Set(matches.map((m) => m.date).filter(Boolean))).sort();
+  return Array.from(new Set(matches.map((m) => m.date).filter(Boolean))).sort((a, b) =>
+    b.localeCompare(a),
+  );
 }
 
 export function extractTeamOptions(matches: CricketMatch[]): string[] {
@@ -72,13 +74,28 @@ export function extractTeamOptions(matches: CricketMatch[]): string[] {
   return Array.from(teams).sort((a, b) => a.localeCompare(b));
 }
 
+export function sortByMostRecent(matches: CricketMatch[]): CricketMatch[] {
+  const getTime = (match: CricketMatch): number => {
+    if (match.kickoffUtc) {
+      const parsed = Date.parse(match.kickoffUtc);
+      if (!Number.isNaN(parsed)) {
+        return parsed;
+      }
+    }
+    const fallback = Date.parse(`${match.date}T00:00:00Z`);
+    return Number.isNaN(fallback) ? 0 : fallback;
+  };
+
+  return [...matches].sort((a, b) => getTime(b) - getTime(a));
+}
+
 export function filterMatches(
   matches: CricketMatch[],
   criteria: MatchFilterCriteria,
 ): CricketMatch[] {
   const query = criteria.search.trim().toLowerCase();
 
-  return matches.filter((match) => {
+  const filtered = matches.filter((match) => {
     if (criteria.date && match.date !== criteria.date) {
       return false;
     }
@@ -111,6 +128,8 @@ export function filterMatches(
     }
     return true;
   });
+
+  return sortByMostRecent(filtered);
 }
 
 export function formatShortDateLabel(isoDate: string): string {

@@ -3,9 +3,12 @@ import { Component, computed, inject, isDevMode, OnInit, PLATFORM_ID, signal } f
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CricketMatch } from '../../core/models/match.model';
+import { MatchScorecard } from '../../core/models/scorecard.model';
 import { MatchDataService } from '../../core/services/match-data.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
+import { ScorecardService } from '../../core/services/scorecard.service';
 import { HeaderComponent } from '../../layout/header/header.component';
+import { ScorecardModalComponent } from '../../shared/components/scorecard-modal/scorecard-modal.component';
 import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badge.component';
 import {
   extractDateOptions,
@@ -18,12 +21,13 @@ import {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [FormsModule, HeaderComponent, TeamBadgeComponent],
+  imports: [FormsModule, HeaderComponent, TeamBadgeComponent, ScorecardModalComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
 })
 export class DashboardComponent implements OnInit {
   private readonly matchData = inject(MatchDataService);
+  private readonly scorecardService = inject(ScorecardService);
   private readonly pdfExport = inject(PdfExportService);
   private readonly platformId = inject(PLATFORM_ID);
 
@@ -49,6 +53,12 @@ export class DashboardComponent implements OnInit {
   readonly downloadedId = signal<string | null>(null);
   readonly downloadError = signal<string | null>(null);
   readonly apiNotice = signal<string | null>(null);
+
+  // Scorecard modal state
+  readonly activeMatch = signal<CricketMatch | null>(null);
+  readonly activeScorecard = signal<MatchScorecard | null>(null);
+  readonly scorecardLoading = signal(false);
+  readonly scorecardError = signal<string | null>(null);
 
   readonly availableDates = computed(() => extractDateOptions(this.matchesSource()));
   readonly availableLeagues = computed(() => extractLeagueOptions(this.matchesSource()));
@@ -105,6 +115,45 @@ export class DashboardComponent implements OnInit {
 
   formatDateLabel(isoDate: string): string {
     return formatShortDateLabel(isoDate);
+  }
+
+  async openScorecard(match: CricketMatch): Promise<void> {
+    this.activeMatch.set(match);
+    this.activeScorecard.set(null);
+    this.scorecardError.set(null);
+    this.scorecardLoading.set(true);
+
+    const isLocal = isPlatformBrowser(this.platformId) && this.isLocalEnvironment();
+
+    try {
+      const scorecard = await firstValueFrom(
+        this.scorecardService.getScorecard(match, isLocal),
+      );
+      if (this.activeMatch()?.id === match.id) {
+        this.activeScorecard.set(scorecard);
+      }
+    } catch {
+      if (this.activeMatch()?.id === match.id) {
+        this.activeScorecard.set(
+          this.scorecardService.buildSampleScorecard(
+            match,
+            'fallback',
+            'Could not reach /api/scorecard — showing estimated phase pacing from match totals.',
+          ),
+        );
+      }
+    } finally {
+      if (this.activeMatch()?.id === match.id) {
+        this.scorecardLoading.set(false);
+      }
+    }
+  }
+
+  closeScorecard(): void {
+    this.activeMatch.set(null);
+    this.activeScorecard.set(null);
+    this.scorecardError.set(null);
+    this.scorecardLoading.set(false);
   }
 
   async loadLiveMatches(): Promise<void> {

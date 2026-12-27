@@ -71,6 +71,7 @@ export interface CricketMatch {
   league: string;
   format: MatchFormat;
   date: string; // YYYY-MM-DD for filtering
+  kickoffUtc?: string; // ISO timestamp for accurate recent-first sorting
   displayStartTime: string; // e.g. "16. apr. · 06:30"
   status: MatchStatusType;
   isLive: boolean;
