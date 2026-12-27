@@ -1,42 +1,27 @@
-interface ApiRequest {
-  method?: string;
-  query: Record<string, string | string[] | undefined>;
-}
-
-interface ApiResponse {
-  setHeader(name: string, value: string): void;
-  status(code: number): ApiResponse;
-  json(body: unknown): void;
-}
-
 const API_URL = 'https://api.bigballsdata.com/v1/matches';
 const VALID_STATUSES = new Set(['scheduled', 'live', 'finished', 'postponed', 'cancelled']);
 
-function getQueryParam(
-  query: Record<string, string | string[] | undefined>,
-  key: string,
-): string | undefined {
-  const value = query[key];
+function getQueryParam(query, key) {
+  const value = query && query[key];
   if (typeof value === 'string' && value.trim()) {
     return value.trim();
   }
   return undefined;
 }
 
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
+module.exports = async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
-    res.status(405).json({ data: [], error: 'Method not allowed' });
-    return;
+    return res.status(405).json({ data: [], error: 'Method not allowed' });
   }
 
-  const apiKey = process.env['BIGBALLS_API_KEY'];
+  const apiKey = process.env.BIGBALLS_API_KEY;
   if (!apiKey) {
-    res.status(500).json({
+    return res.status(500).json({
       data: [],
-      error: 'Missing BIGBALLS_API_KEY environment variable',
+      error:
+        'Missing BIGBALLS_API_KEY environment variable. Add it in Vercel -> Settings -> Environment Variables and redeploy.',
     });
-    return;
   }
 
   try {
@@ -68,20 +53,28 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       },
     });
 
-    const body = await upstream.json();
+    const rawText = await upstream.text();
+    let body;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      return res.status(502).json({
+        data: [],
+        error: `Upstream API returned non-JSON response (HTTP ${upstream.status})`,
+      });
+    }
 
     if (!upstream.ok) {
-      res.status(upstream.status).json(body);
-      return;
+      return res.status(upstream.status).json(body);
     }
 
     res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
-    res.status(200).json(body);
+    return res.status(200).json(body);
   } catch (error) {
     console.error('BigBallSports API error:', error);
-    res.status(502).json({
+    return res.status(502).json({
       data: [],
       error: 'Failed to fetch cricket matches from BigBallSports API',
     });
   }
-}
+};
