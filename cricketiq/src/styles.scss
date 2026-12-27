@@ -1,0 +1,72 @@
+@layer reset, theme, base;
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+}
+
+@layer theme {
+  :root {
+    color-scheme: dark;
+
+    --surface-canvas: #0f1218;
+    --surface-card: #161b23;
+    --surface-card-footer: #131820;
+    --surface-input: #141922;
+    --surface-pill: #232a35;
+    --surface-action: #1c222d;
+    --surface-hover: #252d3b;
+
+    --border-card: #293240;
+    --border-control: #323c4c;
+    --border-hover: #475569;
+    --border-subtle: #222936;
+
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --text-subtle: #64748b;
+
+    --accent-green: #22c55e;
+    --accent-green-bright: #4ade80;
+
+    --live-bg: rgb(239 68 68 / 0.14);
+    --live-text: #f87171;
+    --live-dot: #ef4444;
+  }
+}
+
+@layer base {
+  html {
+    background-color: var(--surface-canvas);
+    font-family:
+      'Inter',
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    scrollbar-color: #3a4556 var(--surface-canvas);
+  }
+}
