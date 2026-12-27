@@ -16,7 +16,7 @@
                 <span class="source-dot" aria-hidden="true"></span>
                 Live API
               } @else {
-                Sample data
+                Local JSON
               }
             </span>
           </p>
@@ -51,48 +51,123 @@
       <p class="notice-banner" role="status">{{ apiNotice() }}</p>
     }
 
-    <section class="filters-bar" aria-label="Filter matches">
-      <div class="date-group">
-        <label class="date-field" aria-label="Select match date">
-          <input
-            type="date"
+    <!-- Filter Controls: League, Date, Team & Search -->
+    <section class="filters-panel" aria-label="Filter matches">
+      <div class="filters-grid">
+        <label class="filter-field">
+          <span class="filter-label">League</span>
+          <select
+            class="filter-select"
+            [ngModel]="selectedLeague()"
+            (ngModelChange)="onLeagueChange($event)"
+            aria-label="Filter by league"
+          >
+            <option value="">All leagues ({{ availableLeagues().length }})</option>
+            @for (league of availableLeagues(); track league) {
+              <option [value]="league">{{ league }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="filter-field">
+          <span class="filter-label">Date</span>
+          <select
+            class="filter-select"
             [ngModel]="selectedDate()"
             (ngModelChange)="onDateChange($event)"
-            class="date-input"
-          />
-        </label>
-        @if (selectedDate()) {
-          <button
-            type="button"
-            class="all-dates-btn"
-            (click)="clearDate()"
-            aria-label="Show all dates"
+            aria-label="Filter by date"
           >
-            All dates
-          </button>
-        }
+            <option value="">All dates ({{ availableDates().length }})</option>
+            @for (date of availableDates(); track date) {
+              <option [value]="date">{{ formatDateLabel(date) }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="filter-field">
+          <span class="filter-label">Team</span>
+          <select
+            class="filter-select"
+            [ngModel]="selectedTeam()"
+            (ngModelChange)="onTeamChange($event)"
+            aria-label="Filter by team"
+          >
+            <option value="">All teams ({{ availableTeams().length }})</option>
+            @for (team of availableTeams(); track team) {
+              <option [value]="team">{{ team }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="filter-field">
+          <span class="filter-label">Status</span>
+          <select
+            class="filter-select"
+            [ngModel]="selectedStatus()"
+            (ngModelChange)="onStatusChange($event)"
+            aria-label="Filter by match status"
+          >
+            @for (opt of statusOptions; track opt.value) {
+              <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+        </label>
+
+        <div class="filter-field search-wrap">
+          <span class="filter-label">Search</span>
+          <div class="search-field">
+            <input
+              type="search"
+              [ngModel]="searchQuery()"
+              (ngModelChange)="onSearchChange($event)"
+              placeholder="Team, league, or status..."
+              aria-label="Search matches"
+              class="search-input"
+            />
+            @if (searchQuery()) {
+              <button
+                type="button"
+                class="clear-btn"
+                (click)="clearSearch()"
+                aria-label="Clear search filter"
+              >
+                &times;
+              </button>
+            }
+          </div>
+        </div>
       </div>
 
-      <div class="search-field">
-        <input
-          type="search"
-          [ngModel]="searchQuery()"
-          (ngModelChange)="onSearchChange($event)"
-          placeholder="Filter by team or league..."
-          aria-label="Filter by team or league"
-          class="search-input"
-        />
-        @if (searchQuery()) {
-          <button
-            type="button"
-            class="clear-btn"
-            (click)="clearSearch()"
-            aria-label="Clear search filter"
-          >
-            &times;
-          </button>
-        }
-      </div>
+      @if (availableDates().length > 1 || hasActiveFilters()) {
+        <div class="quick-chips-row">
+          <div class="date-chips" role="group" aria-label="Quick date filter">
+            <button
+              type="button"
+              class="date-chip"
+              [class.chip-active]="selectedDate() === ''"
+              (click)="onDateChange('')"
+            >
+              All dates
+            </button>
+            @for (date of availableDates(); track date) {
+              <button
+                type="button"
+                class="date-chip"
+                [class.chip-active]="selectedDate() === date"
+                (click)="onDateChange(date)"
+              >
+                {{ formatDateLabel(date) }}
+              </button>
+            }
+          </div>
+
+          @if (hasActiveFilters()) {
+            <button type="button" class="clear-all-btn" (click)="resetFilters()">
+              Clear filters
+            </button>
+          }
+        </div>
+      }
     </section>
 
     @if (downloadError()) {
@@ -193,7 +268,7 @@
       <section class="empty-state">
         <p class="empty-title">No matches found</p>
         <p class="empty-subtitle">
-          Try another search term or pick a date with scheduled matches ({{ availableDates().join(', ') }}).
+          Try clearing one of the filters or pick another league, date, or team.
         </p>
         <button type="button" class="reset-btn" (click)="resetFilters()">
           Reset filters

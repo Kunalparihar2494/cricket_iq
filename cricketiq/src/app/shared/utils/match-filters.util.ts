@@ -1,0 +1,127 @@
+import { CricketMatch } from '../../core/models/match.model';
+
+export interface MatchFilterCriteria {
+  league: string;
+  date: string;
+  team: string;
+  status: string;
+  search: string;
+}
+
+const GENERIC_LEAGUES = new Set(['T20I CRICKET', 'ODI CRICKET', 'TEST CRICKET', 'CRICKET']);
+
+function matchQualityScore(match: CricketMatch): number {
+  let score = 0;
+  if (match.isLive) score += 100;
+  if (match.status === 'Finished') score += 80;
+  if (match.homeTeam.score || match.awayTeam.score) score += 40;
+  if (match.hasOdds) score += 15;
+  if (!GENERIC_LEAGUES.has(match.league.toUpperCase())) score += 10;
+  if (match.homeTeam.logoUrl) score += 4;
+  if (match.awayTeam.logoUrl) score += 4;
+  return score;
+}
+
+function fixtureKey(match: CricketMatch): string {
+  const normalizeTeam = (name: string) =>
+    name
+      .toLowerCase()
+      .replace(/\bstags\b/g, 'districts')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const pair = [normalizeTeam(match.homeTeam.name), normalizeTeam(match.awayTeam.name)].sort();
+  return `${match.date}|${match.displayStartTime}|${pair[0]}|${pair[1]}`;
+}
+
+/**
+ * Deduplicates identical fixtures returned across multiple source feeds,
+ * keeping the record with the richest data (scores, live/finished status,
+ * specific league name, logos, and odds).
+ */
+export function deduplicateMatches(matches: CricketMatch[]): CricketMatch[] {
+  const bestByKey = new Map<string, CricketMatch>();
+
+  for (const match of matches) {
+    const key = fixtureKey(match);
+    const existing = bestByKey.get(key);
+    if (!existing || matchQualityScore(match) > matchQualityScore(existing)) {
+      bestByKey.set(key, match);
+    }
+  }
+
+  return Array.from(bestByKey.values());
+}
+
+export function extractLeagueOptions(matches: CricketMatch[]): string[] {
+  return Array.from(new Set(matches.map((m) => m.league).filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+export function extractDateOptions(matches: CricketMatch[]): string[] {
+  return Array.from(new Set(matches.map((m) => m.date).filter(Boolean))).sort();
+}
+
+export function extractTeamOptions(matches: CricketMatch[]): string[] {
+  const teams = new Set<string>();
+  for (const match of matches) {
+    if (match.homeTeam.name) teams.add(match.homeTeam.name);
+    if (match.awayTeam.name) teams.add(match.awayTeam.name);
+  }
+  return Array.from(teams).sort((a, b) => a.localeCompare(b));
+}
+
+export function filterMatches(
+  matches: CricketMatch[],
+  criteria: MatchFilterCriteria,
+): CricketMatch[] {
+  const query = criteria.search.trim().toLowerCase();
+
+  return matches.filter((match) => {
+    if (criteria.date && match.date !== criteria.date) {
+      return false;
+    }
+    if (criteria.league && match.league !== criteria.league) {
+      return false;
+    }
+    if (criteria.status && match.status !== criteria.status) {
+      return false;
+    }
+    if (
+      criteria.team &&
+      match.homeTeam.name !== criteria.team &&
+      match.awayTeam.name !== criteria.team
+    ) {
+      return false;
+    }
+    if (query) {
+      const haystack = [
+        match.league,
+        match.homeTeam.name,
+        match.awayTeam.name,
+        match.format,
+        match.status,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+export function formatShortDateLabel(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoDate;
+  }
+  return parsed.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}

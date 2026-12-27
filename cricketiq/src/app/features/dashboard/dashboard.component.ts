@@ -1,5 +1,5 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, inject, isDevMode, OnInit, PLATFORM_ID, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CricketMatch } from '../../core/models/match.model';
@@ -7,6 +7,13 @@ import { MatchDataService } from '../../core/services/match-data.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
 import { HeaderComponent } from '../../layout/header/header.component';
 import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badge.component';
+import {
+  extractDateOptions,
+  extractLeagueOptions,
+  extractTeamOptions,
+  filterMatches,
+  formatShortDateLabel,
+} from '../../shared/utils/match-filters.util';
 
 @Component({
   selector: 'app-dashboard',
@@ -20,43 +27,64 @@ export class DashboardComponent implements OnInit {
   private readonly pdfExport = inject(PdfExportService);
   private readonly platformId = inject(PLATFORM_ID);
 
-  readonly defaultDate = '2026-04-17';
+  readonly statusOptions = [
+    { label: 'All statuses', value: '' },
+    { label: 'Finished', value: 'Finished' },
+    { label: 'In play', value: 'In play' },
+    { label: 'Upcoming', value: 'Upcoming' },
+  ];
 
-  readonly matchesSource = signal<CricketMatch[]>(this.matchData.getAllMatches());
-  readonly dataMode = signal<'live' | 'sample'>('sample');
+  readonly matchesSource = signal<CricketMatch[]>(this.matchData.getLocalSampleMatches());
+  readonly dataMode = signal<'live' | 'local'>('local');
   readonly isLoading = signal(false);
-  readonly lastUpdated = signal('12:31:06');
-  readonly selectedDate = signal(this.defaultDate);
+  readonly lastUpdated = signal('Local JSON');
+
+  readonly selectedLeague = signal('');
+  readonly selectedDate = signal('');
+  readonly selectedTeam = signal('');
+  readonly selectedStatus = signal('Finished');
   readonly searchQuery = signal('');
+
   readonly downloadingId = signal<string | null>(null);
   readonly downloadedId = signal<string | null>(null);
   readonly downloadError = signal<string | null>(null);
   readonly apiNotice = signal<string | null>(null);
 
-  readonly availableDates = computed(() =>
-    Array.from(new Set(this.matchesSource().map((m) => m.date))).sort(),
+  readonly availableDates = computed(() => extractDateOptions(this.matchesSource()));
+  readonly availableLeagues = computed(() => extractLeagueOptions(this.matchesSource()));
+
+  // Scope team options to active league, date, and status so dropdown stays relevant
+  readonly availableTeams = computed(() => {
+    const scoped = filterMatches(this.matchesSource(), {
+      league: this.selectedLeague(),
+      date: this.selectedDate(),
+      team: '',
+      status: this.selectedStatus(),
+      search: '',
+    });
+    return extractTeamOptions(scoped);
+  });
+
+  readonly filteredMatches = computed<CricketMatch[]>(() =>
+    filterMatches(this.matchesSource(), {
+      league: this.selectedLeague(),
+      date: this.selectedDate(),
+      team: this.selectedTeam(),
+      status: this.selectedStatus(),
+      search: this.searchQuery(),
+    }),
   );
 
-  readonly filteredMatches = computed<CricketMatch[]>(() => {
-    const activeDate = this.selectedDate();
-    const dateMatches = activeDate
-      ? this.matchesSource().filter((match) => match.date === activeDate)
-      : this.matchesSource();
-
-    const query = this.searchQuery().trim().toLowerCase();
-    if (!query) {
-      return dateMatches;
-    }
-
-    return dateMatches.filter(
-      (match) =>
-        match.league.toLowerCase().includes(query) ||
-        match.homeTeam.name.toLowerCase().includes(query) ||
-        match.awayTeam.name.toLowerCase().includes(query) ||
-        match.format.toLowerCase().includes(query) ||
-        match.status.toLowerCase().includes(query),
-    );
-  });
+  readonly hasActiveFilters = computed(
+    () =>
+      Boolean(
+        this.selectedLeague() ||
+          this.selectedDate() ||
+          this.selectedTeam() ||
+          this.selectedStatus() ||
+          this.searchQuery().trim(),
+      ),
+  );
 
   readonly matchCountLabel = computed(() => {
     const count = this.filteredMatches().length;
@@ -64,9 +92,19 @@ export class DashboardComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    if (isPlatformBrowser(this.platformId)) {
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+
+    if (this.isLocalEnvironment()) {
+      this.useLocalSample('Local mode — displaying pasted BigBallSports finished matches JSON.');
+    } else {
       void this.loadLiveMatches();
     }
+  }
+
+  formatDateLabel(isoDate: string): string {
+    return formatShortDateLabel(isoDate);
   }
 
   async loadLiveMatches(): Promise<void> {
@@ -74,37 +112,84 @@ export class DashboardComponent implements OnInit {
       return;
     }
 
+    if (isPlatformBrowser(this.platformId) && this.isLocalEnvironment()) {
+      this.useLocalSample('Local mode — reloaded pasted BigBallSports finished matches JSON.');
+      return;
+    }
+
     this.isLoading.set(true);
     this.apiNotice.set(null);
 
     try {
-      const liveMatches = await firstValueFrom(this.matchData.fetchLiveMatches({ limit: 30 }));
+      const apiStatus = this.toApiStatus(this.selectedStatus());
+      const liveMatches = await firstValueFrom(
+        this.matchData.fetchLiveMatches({
+          limit: 50,
+          ...(apiStatus ? { status: apiStatus } : {}),
+        }),
+      );
       if (liveMatches.length > 0) {
         this.matchesSource.set(liveMatches);
         this.dataMode.set('live');
-        // Show all returned dates immediately so live matches aren't hidden by defaultDate
-        this.selectedDate.set('');
         this.lastUpdated.set(this.formatNow());
       } else {
-        this.dataMode.set('sample');
-        this.apiNotice.set('Live feed returned no matches — showing sample schedule.');
+        this.useLocalSample('Live feed returned no matches for this filter — showing local sample JSON.');
       }
     } catch {
-      this.dataMode.set('sample');
-      this.apiNotice.set(
-        'Live API unavailable right now — showing sample schedule. Set BIGBALLS_API_KEY in Vercel to stream live data.',
-      );
+      this.useLocalSample('Live API unavailable — showing local sample JSON.');
     } finally {
       this.isLoading.set(false);
     }
   }
 
-  onDateChange(value: string): void {
-    this.selectedDate.set(value);
+  private useLocalSample(notice: string): void {
+    this.matchesSource.set(this.matchData.getLocalSampleMatches());
+    this.dataMode.set('local');
+    this.lastUpdated.set(this.formatNow());
+    this.apiNotice.set(notice);
   }
 
-  clearDate(): void {
-    this.selectedDate.set('');
+  private isLocalEnvironment(): boolean {
+    if (isDevMode()) {
+      return true;
+    }
+    const hostname = window.location.hostname;
+    return hostname === 'localhost' || hostname === '127.0.0.1';
+  }
+
+  private toApiStatus(uiStatus: string): string | undefined {
+    switch (uiStatus) {
+      case 'Finished':
+        return 'finished';
+      case 'In play':
+        return 'live';
+      case 'Upcoming':
+        return 'scheduled';
+      default:
+        return undefined;
+    }
+  }
+
+  onLeagueChange(value: string): void {
+    this.selectedLeague.set(value);
+    this.ensureTeamStillValid();
+  }
+
+  onDateChange(value: string): void {
+    this.selectedDate.set(value);
+    this.ensureTeamStillValid();
+  }
+
+  onTeamChange(value: string): void {
+    this.selectedTeam.set(value);
+  }
+
+  onStatusChange(value: string): void {
+    this.selectedStatus.set(value);
+    this.ensureTeamStillValid();
+    if (isPlatformBrowser(this.platformId) && !this.isLocalEnvironment()) {
+      void this.loadLiveMatches();
+    }
   }
 
   onSearchChange(value: string): void {
@@ -116,8 +201,20 @@ export class DashboardComponent implements OnInit {
   }
 
   resetFilters(): void {
-    this.selectedDate.set(this.dataMode() === 'live' ? '' : this.defaultDate);
+    this.selectedLeague.set('');
+    this.selectedDate.set('');
+    this.selectedTeam.set('');
+    this.selectedStatus.set('');
     this.searchQuery.set('');
+    if (isPlatformBrowser(this.platformId) && !this.isLocalEnvironment()) {
+      void this.loadLiveMatches();
+    }
+  }
+
+  private ensureTeamStillValid(): void {
+    if (this.selectedTeam() && !this.availableTeams().includes(this.selectedTeam())) {
+      this.selectedTeam.set('');
+    }
   }
 
   async downloadPdf(match: CricketMatch): Promise<void> {

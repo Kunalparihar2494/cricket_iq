@@ -1,8 +1,10 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
+import { LOCAL_SAMPLE_MATCHES } from '../data/local-matches.sample';
 import { BigBallMatch, BigBallMatchesResponse } from '../models/bigball-api.model';
 import { CricketMatch, MatchFormat, MatchStatusType } from '../models/match.model';
+import { deduplicateMatches } from '../../shared/utils/match-filters.util';
 
 @Injectable({
   providedIn: 'root',
@@ -537,6 +539,10 @@ export class MatchDataService {
     return [...this.matches];
   }
 
+  getLocalSampleMatches(): CricketMatch[] {
+    return deduplicateMatches(LOCAL_SAMPLE_MATCHES.map((item) => this.mapBigBallMatch(item)));
+  }
+
   fetchLiveMatches(options?: {
     league?: string;
     status?: string;
@@ -557,8 +563,14 @@ export class MatchDataService {
     }
 
     return this.http
-      .get<BigBallMatchesResponse>('/api/matches', { params })
-      .pipe(map((response) => (response.data ?? []).map((item) => this.mapBigBallMatch(item))));
+      .get<BigBallMatchesResponse | BigBallMatch[]>('/api/matches', { params })
+      .pipe(
+        map((response) => {
+          const items = Array.isArray(response) ? response : (response?.data ?? []);
+          const mapped = items.map((item) => this.mapBigBallMatch(item));
+          return deduplicateMatches(mapped);
+        }),
+      );
   }
 
   private mapBigBallMatch(raw: BigBallMatch): CricketMatch {
