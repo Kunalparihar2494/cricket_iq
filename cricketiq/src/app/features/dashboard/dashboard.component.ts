@@ -41,7 +41,7 @@ export class DashboardComponent implements OnInit {
 
   readonly selectedLeague = signal('');
   readonly selectedTeam = signal('');
-  readonly selectedStatus = signal('Finished');
+  readonly selectedStatus = signal('');
   readonly searchQuery = signal('');
 
   readonly downloadingId = signal<string | null>(null);
@@ -126,7 +126,7 @@ export class DashboardComponent implements OnInit {
       const apiStatus = this.toApiStatus(this.selectedStatus());
       const liveMatches = await firstValueFrom(
         this.matchData.fetchLiveMatches({
-          limit: 50,
+          limit: 100,
           ...(apiStatus ? { status: apiStatus } : {}),
         }),
       );
