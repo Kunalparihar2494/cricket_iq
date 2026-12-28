@@ -72,13 +72,17 @@
     </nav>
 
     <div class="nav-actions">
-      <button type="button" class="login-btn" (click)="openLoginNotice()">
+      <a
+        [routerLink]="adminUser() ? '/admin' : '/admin/login'"
+        class="login-btn"
+        (click)="closeMobileMenu()"
+      >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="login-icon" aria-hidden="true">
           <path d="M20 21a8 8 0 0 0-16 0" />
           <circle cx="12" cy="7" r="4" />
         </svg>
-        <span>Login</span>
-      </button>
+        <span>{{ adminUser() ? 'Admin' : 'Admin Login' }}</span>
+      </a>
 
       <button
         type="button"
@@ -98,25 +102,3 @@
     </div>
   </div>
 </header>
-
-@if (showLoginNotice()) {
-  <div class="modal-backdrop" (click)="closeLoginNotice()">
-    <div
-      class="modal-card"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="loginTitle"
-      (click)="$event.stopPropagation()"
-    >
-      <h3 id="loginTitle">Member Login Coming Soon</h3>
-      <p>
-        Account login and saved report history are on the way. You can already download match PDF
-        reports instantly from the home card or the Live Scores dashboard.
-      </p>
-      <div class="modal-actions">
-        <a routerLink="/reports" class="modal-link" (click)="closeLoginNotice()">Open Live Reports</a>
-        <button type="button" class="modal-close-btn" (click)="closeLoginNotice()">Got it</button>
-      </div>
-    </div>
-  </div>
-}

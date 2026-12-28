@@ -3,6 +3,7 @@ import { Component, computed, inject, isDevMode, OnInit, PLATFORM_ID, signal } f
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CricketMatch } from '../../core/models/match.model';
+import { AdminContentService } from '../../core/services/admin-content.service';
 import { MatchDataService } from '../../core/services/match-data.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
 import { HeaderComponent } from '../../layout/header/header.component';
@@ -24,6 +25,7 @@ import {
 })
 export class DashboardComponent implements OnInit {
   private readonly matchData = inject(MatchDataService);
+  private readonly adminContent = inject(AdminContentService);
   private readonly pdfExport = inject(PdfExportService);
   private readonly platformId = inject(PLATFORM_ID);
 
@@ -52,12 +54,21 @@ export class DashboardComponent implements OnInit {
   readonly downloadError = signal<string | null>(null);
   readonly apiNotice = signal<string | null>(null);
 
-  readonly availableDates = computed(() => extractDateOptions(this.matchesSource()));
-  readonly availableLeagues = computed(() => extractLeagueOptions(this.matchesSource()));
+  // Exclude leagues or individual matches hidden by admin
+  readonly visibleMatches = computed<CricketMatch[]>(() => {
+    const hiddenLeagues = new Set(this.adminContent.hiddenLeagues());
+    const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
+    return this.matchesSource().filter(
+      (match) => !hiddenLeagues.has(match.league) && !hiddenMatches.has(match.id),
+    );
+  });
+
+  readonly availableDates = computed(() => extractDateOptions(this.visibleMatches()));
+  readonly availableLeagues = computed(() => extractLeagueOptions(this.visibleMatches()));
 
   // Scope team options to active league, date, and status so dropdown stays relevant
   readonly availableTeams = computed(() => {
-    const scoped = filterMatches(this.matchesSource(), {
+    const scoped = filterMatches(this.visibleMatches(), {
       league: this.selectedLeague(),
       date: this.selectedDate(),
       team: '',
@@ -68,7 +79,7 @@ export class DashboardComponent implements OnInit {
   });
 
   readonly filteredMatches = computed<CricketMatch[]>(() =>
-    filterMatches(this.matchesSource(), {
+    filterMatches(this.visibleMatches(), {
       league: this.selectedLeague(),
       date: this.selectedDate(),
       team: this.selectedTeam(),
@@ -246,6 +257,10 @@ export class DashboardComponent implements OnInit {
     }
   }
 
+  hasCustomPdf(matchId: string): boolean {
+    return Boolean(this.adminContent.getPdfMeta(matchId));
+  }
+
   async downloadPdf(match: CricketMatch): Promise<void> {
     if (this.downloadingId() === match.id) {
       return;
@@ -255,7 +270,10 @@ export class DashboardComponent implements OnInit {
     this.downloadingId.set(match.id);
 
     try {
-      await this.pdfExport.downloadMatchPdf(match);
+      const servedCustom = await this.adminContent.downloadCustomPdf(match.id);
+      if (!servedCustom) {
+        await this.pdfExport.downloadMatchPdf(match);
+      }
       this.downloadedId.set(match.id);
       setTimeout(() => {
         if (this.downloadedId() === match.id) {

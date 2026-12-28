@@ -1,0 +1,77 @@
+<app-header />
+
+<main class="login-page">
+  <section class="login-card" aria-labelledby="adminLoginHeading">
+    <div class="badge-row">
+      <span class="shield-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 2 4 5.5v6c0 5 3.4 9.5 8 10.5 4.6-1 8-5.5 8-10.5v-6L12 2z" />
+          <path d="m9 12 2 2 4-4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        Admin Only
+      </span>
+    </div>
+
+    <h1 id="adminLoginHeading">CricketIQ Admin Sign In</h1>
+    <p class="lead">
+      Regular visitors can browse matches and download PDF reports without signing in.
+      This portal is restricted to administrators.
+    </p>
+
+    @if (isLocal) {
+      <div class="dev-note" role="note">
+        <strong>Local dev mode:</strong> Use <code>admin</code> / <code>CricketIQ&#64;2026</code>.
+        On Vercel production, credentials come strictly from <code>ADMIN_USERNAME</code> and
+        <code>ADMIN_PASSWORD</code> environment variables.
+      </div>
+    }
+
+    @if (errorMessage()) {
+      <p class="error-box" role="alert">{{ errorMessage() }}</p>
+    }
+
+    <form class="login-form" (ngSubmit)="onSubmit()">
+      <label class="field">
+        <span>Username</span>
+        <input
+          type="text"
+          name="username"
+          autocomplete="username"
+          required
+          [ngModel]="username()"
+          (ngModelChange)="username.set($event)"
+          placeholder="Enter admin username"
+        />
+      </label>
+
+      <label class="field">
+        <span>Password</span>
+        <div class="password-wrap">
+          <input
+            [type]="showPassword() ? 'text' : 'password'"
+            name="password"
+            autocomplete="current-password"
+            required
+            [ngModel]="password()"
+            (ngModelChange)="password.set($event)"
+            placeholder="Enter admin password"
+          />
+          <button
+            type="button"
+            class="toggle-pw-btn"
+            (click)="togglePasswordVisibility()"
+            [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+          >
+            {{ showPassword() ? 'Hide' : 'Show' }}
+          </button>
+        </div>
+      </label>
+
+      <button type="submit" class="submit-btn" [disabled]="submitting()">
+        {{ submitting() ? 'Signing in...' : 'Sign In to Admin' }}
+      </button>
+    </form>
+
+    <a routerLink="/reports" class="back-link">&larr; Back to Live Reports</a>
+  </section>
+</main>

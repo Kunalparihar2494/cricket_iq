@@ -257,7 +257,7 @@
                     <path d="m7 10 5 5 5-5" />
                     <path d="M5 21h14" />
                   </svg>
-                  <span>Download PDF</span>
+                  <span>{{ hasCustomPdf(match.id) ? 'Download Report PDF' : 'Download PDF' }}</span>
                 }
               </button>
             </div>

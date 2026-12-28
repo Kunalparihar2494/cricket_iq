@@ -1,5 +1,6 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { AuthService } from '../../core/services/auth.service';
 
 @Component({
   selector: 'app-header',
@@ -9,8 +10,10 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   styleUrl: './header.component.scss',
 })
 export class HeaderComponent {
+  private readonly auth = inject(AuthService);
+
   readonly mobileMenuOpen = signal(false);
-  readonly showLoginNotice = signal(false);
+  readonly adminUser = this.auth.user;
 
   toggleMobileMenu(): void {
     this.mobileMenuOpen.update((open) => !open);
@@ -18,14 +21,5 @@ export class HeaderComponent {
 
   closeMobileMenu(): void {
     this.mobileMenuOpen.set(false);
-  }
-
-  openLoginNotice(): void {
-    this.showLoginNotice.set(true);
-    this.mobileMenuOpen.set(false);
-  }
-
-  closeLoginNotice(): void {
-    this.showLoginNotice.set(false);
   }
 }

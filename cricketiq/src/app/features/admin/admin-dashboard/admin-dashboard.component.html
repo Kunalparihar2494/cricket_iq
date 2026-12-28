@@ -1,0 +1,329 @@
+<app-header />
+
+<main class="admin-page">
+  <div class="admin-shell">
+    <header class="admin-header">
+      <div>
+        <span class="eyebrow">CRICKETIQ ADMIN CONSOLE</span>
+        <h1>Manage Leagues, Matches &amp; PDFs</h1>
+        <p class="subtitle">
+          Signed in as <strong>{{ user()?.username || 'Admin' }}</strong>
+          &middot; Source: <strong>{{ dataMode() === 'live' ? 'Live API' : 'Local JSON' }}</strong>
+          &middot; Public users download PDFs without login.
+        </p>
+      </div>
+
+      <div class="header-actions">
+        <a routerLink="/reports" class="secondary-btn">Preview /reports</a>
+        <button type="button" class="signout-btn" (click)="signOut()">Sign Out</button>
+      </div>
+    </header>
+
+    <section class="stats-grid" aria-label="Admin summary metrics">
+      <div class="stat-card">
+        <span class="stat-label">Total Matches</span>
+        <strong class="stat-value">{{ totalMatches() }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Visible on /reports</span>
+        <strong class="stat-value green">{{ visibleMatchesCount() }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Hidden Leagues</span>
+        <strong class="stat-value red">{{ hiddenLeaguesCount() }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Custom PDFs Uploaded</span>
+        <strong class="stat-value gold">{{ uploadedCount() }}</strong>
+      </div>
+    </section>
+
+    <p class="storage-note" role="note">
+      <strong>Storage notice:</strong> Uploaded PDFs are saved in <strong>IndexedDB</strong> and
+      league/match visibility in <strong>localStorage</strong> for instant persistence in this
+      browser with zero extra cloud cost. When you want changes synced across all visitors and
+      devices, plug in Vercel Blob + a database behind <code>AdminContentService</code>.
+    </p>
+
+    @if (feedback(); as msg) {
+      <p
+        class="feedback-banner"
+        [class.feedback-error]="msg.kind === 'error'"
+        role="status"
+      >
+        {{ msg.text }}
+      </p>
+    }
+
+    <!-- ── League Visibility Controls ──────────────────────────────────── -->
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2>League Visibility</h2>
+          <p>Toggle entire leagues on or off for the public <strong>/reports</strong> dashboard.</p>
+        </div>
+        <div class="bulk-actions">
+          <button type="button" class="mini-btn" (click)="showAllLeagues()">Show All</button>
+          <button type="button" class="mini-btn mini-btn-muted" (click)="hideAllLeagues()">Hide All</button>
+        </div>
+      </div>
+
+      <div class="leagues-grid">
+        @for (league of leagueSummaries(); track league.name) {
+          <label class="league-toggle" [class.league-hidden]="!league.visible">
+            <input
+              type="checkbox"
+              [checked]="league.visible"
+              (change)="toggleLeague(league.name)"
+            />
+            <span class="toggle-copy">
+              <span class="league-title">{{ league.name }}</span>
+              <span class="league-count">{{ league.count }} {{ league.count === 1 ? 'match' : 'matches' }}</span>
+            </span>
+            <span class="state-pill" [class.pill-visible]="league.visible">
+              {{ league.visible ? 'Visible' : 'Hidden' }}
+            </span>
+          </label>
+        }
+      </div>
+    </section>
+
+    <!-- ── Per-Match Visibility & PDF Manager ──────────────────────────── -->
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2>Matches &amp; PDF Reports ({{ filteredMatches().length }})</h2>
+          <p>Check the matches you want shown on <strong>/reports</strong>, and upload, update, or delete each PDF.</p>
+        </div>
+
+        <div class="bulk-actions">
+          <button type="button" class="mini-btn" (click)="bulkSetFiltered(true)">
+            Show Filtered
+          </button>
+          <button type="button" class="mini-btn mini-btn-muted" (click)="bulkSetFiltered(false)">
+            Hide Filtered
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-filters-grid" aria-label="Filter matches in admin table">
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">League</span>
+          <select
+            class="control-input"
+            [ngModel]="leagueFilter()"
+            (ngModelChange)="leagueFilter.set($event)"
+            aria-label="Filter by league"
+          >
+            <option value="">All leagues</option>
+            @for (league of leagueOptions(); track league) {
+              <option [value]="league">{{ league }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">Date</span>
+          <select
+            class="control-input"
+            [ngModel]="dateFilter()"
+            (ngModelChange)="dateFilter.set($event)"
+            aria-label="Filter by date"
+          >
+            <option value="">All dates</option>
+            @for (date of dateOptions(); track date) {
+              <option [value]="date">{{ formatDate(date) }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">Status</span>
+          <select
+            class="control-input"
+            [ngModel]="statusFilter()"
+            (ngModelChange)="statusFilter.set($event)"
+            aria-label="Filter by match status"
+          >
+            @for (opt of statusOptions; track opt.value) {
+              <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">Visibility</span>
+          <select
+            class="control-input"
+            [ngModel]="visibilityFilter()"
+            (ngModelChange)="visibilityFilter.set($event)"
+            aria-label="Filter by visibility"
+          >
+            <option value="all">All matches</option>
+            <option value="visible">Visible only</option>
+            <option value="hidden">Hidden only</option>
+          </select>
+        </label>
+
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">PDF</span>
+          <select
+            class="control-input"
+            [ngModel]="pdfFilter()"
+            (ngModelChange)="pdfFilter.set($event)"
+            aria-label="Filter by PDF status"
+          >
+            <option value="all">All PDFs</option>
+            <option value="custom">Custom PDF</option>
+            <option value="auto">Auto-generated</option>
+          </select>
+        </label>
+
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">Search</span>
+          <input
+            type="search"
+            class="control-input"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            placeholder="Team, league..."
+            aria-label="Search admin matches"
+          />
+        </label>
+      </div>
+
+      @if (hasActiveTableFilters()) {
+        <div class="active-filter-bar">
+          <span>Showing <strong>{{ filteredMatches().length }}</strong> of {{ totalMatches() }} matches</span>
+          <button type="button" class="clear-filters-btn" (click)="clearTableFilters()">
+            Clear filters
+          </button>
+        </div>
+      }
+
+      <div class="table-scroll">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th class="check-col">
+                <input
+                  type="checkbox"
+                  class="row-checkbox"
+                  [checked]="allFilteredChecked()"
+                  [indeterminate]="someFilteredChecked()"
+                  (change)="toggleAllFilteredMatches($event)"
+                  aria-label="Toggle visibility for all filtered matches"
+                />
+              </th>
+              <th>Match</th>
+              <th>League / Date</th>
+              <th>PDF Status</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (match of filteredMatches(); track match.id) {
+              <tr [class.row-hidden-league]="!isMatchEffectivelyVisible(match)">
+                <td class="check-col">
+                  <input
+                    type="checkbox"
+                    class="row-checkbox"
+                    [checked]="isMatchChecked(match.id)"
+                    (change)="toggleMatchVisibility(match, $event)"
+                    [attr.aria-label]="'Show ' + match.homeTeam.name + ' vs ' + match.awayTeam.name + ' on /reports'"
+                  />
+                </td>
+
+                <td>
+                  <div class="match-title">
+                    {{ match.homeTeam.name }} <span class="vs-sep">vs</span> {{ match.awayTeam.name }}
+                    @if (!isMatchChecked(match.id)) {
+                      <span class="hidden-tag">Unchecked</span>
+                    }
+                  </div>
+                  <div class="match-sub">
+                    <span>{{ match.homeTeam.score || '—' }} &ndash; {{ match.awayTeam.score || '—' }}</span>
+                    <span>&middot;</span>
+                    <span>{{ match.status }}</span>
+                  </div>
+                </td>
+
+                <td>
+                  <div class="league-cell">
+                    <span>{{ match.league }}</span>
+                    @if (!isLeagueVisible(match.league)) {
+                      <span class="hidden-tag">League Hidden</span>
+                    }
+                  </div>
+                  <div class="match-sub">{{ formatDate(match.date) }} &middot; {{ match.format }}</div>
+                </td>
+
+                <td>
+                  @if (getPdfMeta(match.id); as meta) {
+                    <div class="pdf-badge pdf-custom">
+                      <strong>Custom PDF</strong>
+                    </div>
+                    <div class="match-sub">
+                      {{ meta.fileName }} &middot; {{ formatSize(meta.fileSize) }}
+                    </div>
+                  } @else {
+                    <div class="pdf-badge pdf-auto">Auto-generated PDF</div>
+                  }
+                </td>
+
+                <td class="actions-col">
+                  <div class="row-actions">
+                    <label
+                      class="action-btn upload-btn"
+                      [class.is-disabled]="busyMatchId() === match.id"
+                    >
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        class="file-input"
+                        [disabled]="busyMatchId() === match.id"
+                        (change)="onFileSelected(match, $event)"
+                      />
+                      <span>
+                        @if (busyMatchId() === match.id) {
+                          Saving...
+                        } @else if (getPdfMeta(match.id)) {
+                          Update PDF
+                        } @else {
+                          Upload PDF
+                        }
+                      </span>
+                    </label>
+
+                    @if (getPdfMeta(match.id)) {
+                      <button
+                        type="button"
+                        class="action-btn download-btn"
+                        (click)="downloadUploadedPdf(match)"
+                      >
+                        Download
+                      </button>
+
+                      <button
+                        type="button"
+                        class="action-btn delete-btn"
+                        [disabled]="busyMatchId() === match.id"
+                        (click)="deleteUploadedPdf(match)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5" class="empty-cell">No matches match your current filters.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
