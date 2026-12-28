@@ -9,7 +9,6 @@ import { AuthService } from '../../../core/services/auth.service';
 import { MatchDataService } from '../../../core/services/match-data.service';
 import { HeaderComponent } from '../../../layout/header/header.component';
 import {
-  extractDateOptions,
   extractLeagueOptions,
   formatShortDateLabel,
   sortByMostRecent,
@@ -43,7 +42,6 @@ export class AdminDashboardComponent implements OnInit {
 
   readonly searchQuery = signal('');
   readonly leagueFilter = signal('');
-  readonly dateFilter = signal('');
   readonly statusFilter = signal('');
   readonly visibilityFilter = signal<'all' | 'visible' | 'hidden'>('all');
   readonly pdfFilter = signal<'all' | 'custom' | 'auto'>('all');
@@ -52,7 +50,6 @@ export class AdminDashboardComponent implements OnInit {
   readonly feedback = signal<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   readonly leagueOptions = computed(() => extractLeagueOptions(this.matches()));
-  readonly dateOptions = computed(() => extractDateOptions(this.matches()));
 
   readonly statusOptions = [
     { label: 'All statuses', value: '' },
@@ -78,7 +75,6 @@ export class AdminDashboardComponent implements OnInit {
 
   readonly filteredMatches = computed<CricketMatch[]>(() => {
     const league = this.leagueFilter();
-    const date = this.dateFilter();
     const status = this.statusFilter();
     const vis = this.visibilityFilter();
     const pdf = this.pdfFilter();
@@ -90,9 +86,6 @@ export class AdminDashboardComponent implements OnInit {
 
     return this.matches().filter((match) => {
       if (league && match.league !== league) {
-        return false;
-      }
-      if (date && match.date !== date) {
         return false;
       }
       if (status && match.status !== status) {
@@ -129,7 +122,6 @@ export class AdminDashboardComponent implements OnInit {
   readonly hasActiveTableFilters = computed(() =>
     Boolean(
       this.leagueFilter() ||
-        this.dateFilter() ||
         this.statusFilter() ||
         this.visibilityFilter() !== 'all' ||
         this.pdfFilter() !== 'all' ||
@@ -245,7 +237,6 @@ export class AdminDashboardComponent implements OnInit {
 
   clearTableFilters(): void {
     this.leagueFilter.set('');
-    this.dateFilter.set('');
     this.statusFilter.set('');
     this.visibilityFilter.set('all');
     this.pdfFilter.set('all');

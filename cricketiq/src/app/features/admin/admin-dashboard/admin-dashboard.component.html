@@ -123,21 +123,6 @@
         </label>
 
         <label class="admin-filter-field">
-          <span class="admin-filter-label">Date</span>
-          <select
-            class="control-input"
-            [ngModel]="dateFilter()"
-            (ngModelChange)="dateFilter.set($event)"
-            aria-label="Filter by date"
-          >
-            <option value="">All dates</option>
-            @for (date of dateOptions(); track date) {
-              <option [value]="date">{{ formatDate(date) }}</option>
-            }
-          </select>
-        </label>
-
-        <label class="admin-filter-field">
           <span class="admin-filter-label">Status</span>
           <select
             class="control-input"

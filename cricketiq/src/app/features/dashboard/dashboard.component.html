@@ -51,7 +51,7 @@
       <p class="notice-banner" role="status">{{ apiNotice() }}</p>
     }
 
-    <!-- Filter Controls: League, Date, Team & Search -->
+    <!-- Filter Controls: League, Team, Status & Search -->
     <section class="filters-panel" aria-label="Filter matches">
       <div class="filters-grid">
         <label class="filter-field">
@@ -65,21 +65,6 @@
             <option value="">All leagues ({{ availableLeagues().length }})</option>
             @for (league of availableLeagues(); track league) {
               <option [value]="league">{{ league }}</option>
-            }
-          </select>
-        </label>
-
-        <label class="filter-field">
-          <span class="filter-label">Date</span>
-          <select
-            class="filter-select"
-            [ngModel]="selectedDate()"
-            (ngModelChange)="onDateChange($event)"
-            aria-label="Filter by date"
-          >
-            <option value="">All dates ({{ availableDates().length }})</option>
-            @for (date of availableDates(); track date) {
-              <option [value]="date">{{ formatDateLabel(date) }}</option>
             }
           </select>
         </label>
@@ -138,34 +123,11 @@
         </div>
       </div>
 
-      @if (availableDates().length > 1 || hasActiveFilters()) {
+      @if (hasActiveFilters()) {
         <div class="quick-chips-row">
-          <div class="date-chips" role="group" aria-label="Quick date filter">
-            <button
-              type="button"
-              class="date-chip"
-              [class.chip-active]="selectedDate() === ''"
-              (click)="onDateChange('')"
-            >
-              All dates
-            </button>
-            @for (date of availableDates(); track date) {
-              <button
-                type="button"
-                class="date-chip"
-                [class.chip-active]="selectedDate() === date"
-                (click)="onDateChange(date)"
-              >
-                {{ formatDateLabel(date) }}
-              </button>
-            }
-          </div>
-
-          @if (hasActiveFilters()) {
-            <button type="button" class="clear-all-btn" (click)="resetFilters()">
-              Clear filters
-            </button>
-          }
+          <button type="button" class="clear-all-btn" (click)="resetFilters()">
+            Clear filters
+          </button>
         </div>
       }
     </section>
