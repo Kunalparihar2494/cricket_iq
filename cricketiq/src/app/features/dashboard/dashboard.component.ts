@@ -3,12 +3,9 @@ import { Component, computed, inject, isDevMode, OnInit, PLATFORM_ID, signal } f
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CricketMatch } from '../../core/models/match.model';
-import { MatchScorecard } from '../../core/models/scorecard.model';
 import { MatchDataService } from '../../core/services/match-data.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
-import { ScorecardService } from '../../core/services/scorecard.service';
 import { HeaderComponent } from '../../layout/header/header.component';
-import { ScorecardModalComponent } from '../../shared/components/scorecard-modal/scorecard-modal.component';
 import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badge.component';
 import {
   extractDateOptions,
@@ -21,15 +18,16 @@ import {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [FormsModule, HeaderComponent, TeamBadgeComponent, ScorecardModalComponent],
+  imports: [FormsModule, HeaderComponent, TeamBadgeComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
 })
 export class DashboardComponent implements OnInit {
   private readonly matchData = inject(MatchDataService);
-  private readonly scorecardService = inject(ScorecardService);
   private readonly pdfExport = inject(PdfExportService);
   private readonly platformId = inject(PLATFORM_ID);
+
+  readonly todayDate = this.getTodayIsoDate();
 
   readonly statusOptions = [
     { label: 'All statuses', value: '' },
@@ -44,7 +42,7 @@ export class DashboardComponent implements OnInit {
   readonly lastUpdated = signal('Local JSON');
 
   readonly selectedLeague = signal('');
-  readonly selectedDate = signal('');
+  readonly selectedDate = signal(this.pickInitialDate(this.matchData.getLocalSampleMatches()));
   readonly selectedTeam = signal('');
   readonly selectedStatus = signal('Finished');
   readonly searchQuery = signal('');
@@ -53,12 +51,6 @@ export class DashboardComponent implements OnInit {
   readonly downloadedId = signal<string | null>(null);
   readonly downloadError = signal<string | null>(null);
   readonly apiNotice = signal<string | null>(null);
-
-  // Scorecard modal state
-  readonly activeMatch = signal<CricketMatch | null>(null);
-  readonly activeScorecard = signal<MatchScorecard | null>(null);
-  readonly scorecardLoading = signal(false);
-  readonly scorecardError = signal<string | null>(null);
 
   readonly availableDates = computed(() => extractDateOptions(this.matchesSource()));
   readonly availableLeagues = computed(() => extractLeagueOptions(this.matchesSource()));
@@ -107,7 +99,7 @@ export class DashboardComponent implements OnInit {
     }
 
     if (this.isLocalEnvironment()) {
-      this.useLocalSample('Local mode — displaying pasted BigBallSports finished matches JSON.');
+      this.useLocalSample('Local mode — displaying latest date from pasted BigBallSports JSON.');
     } else {
       void this.loadLiveMatches();
     }
@@ -117,52 +109,13 @@ export class DashboardComponent implements OnInit {
     return formatShortDateLabel(isoDate);
   }
 
-  async openScorecard(match: CricketMatch): Promise<void> {
-    this.activeMatch.set(match);
-    this.activeScorecard.set(null);
-    this.scorecardError.set(null);
-    this.scorecardLoading.set(true);
-
-    const isLocal = isPlatformBrowser(this.platformId) && this.isLocalEnvironment();
-
-    try {
-      const scorecard = await firstValueFrom(
-        this.scorecardService.getScorecard(match, isLocal),
-      );
-      if (this.activeMatch()?.id === match.id) {
-        this.activeScorecard.set(scorecard);
-      }
-    } catch {
-      if (this.activeMatch()?.id === match.id) {
-        this.activeScorecard.set(
-          this.scorecardService.buildSampleScorecard(
-            match,
-            'fallback',
-            'Could not reach /api/scorecard — showing estimated phase pacing from match totals.',
-          ),
-        );
-      }
-    } finally {
-      if (this.activeMatch()?.id === match.id) {
-        this.scorecardLoading.set(false);
-      }
-    }
-  }
-
-  closeScorecard(): void {
-    this.activeMatch.set(null);
-    this.activeScorecard.set(null);
-    this.scorecardError.set(null);
-    this.scorecardLoading.set(false);
-  }
-
   async loadLiveMatches(): Promise<void> {
     if (this.isLoading()) {
       return;
     }
 
     if (isPlatformBrowser(this.platformId) && this.isLocalEnvironment()) {
-      this.useLocalSample('Local mode — reloaded pasted BigBallSports finished matches JSON.');
+      this.useLocalSample('Local mode — reloaded pasted BigBallSports JSON.');
       return;
     }
 
@@ -171,18 +124,24 @@ export class DashboardComponent implements OnInit {
 
     try {
       const apiStatus = this.toApiStatus(this.selectedStatus());
+      const activeDate = this.selectedDate() || this.todayDate;
       const liveMatches = await firstValueFrom(
         this.matchData.fetchLiveMatches({
           limit: 50,
+          date: activeDate,
           ...(apiStatus ? { status: apiStatus } : {}),
         }),
       );
       if (liveMatches.length > 0) {
         this.matchesSource.set(liveMatches);
+        this.selectedDate.set(activeDate);
         this.dataMode.set('live');
         this.lastUpdated.set(this.formatNow());
       } else {
-        this.useLocalSample('Live feed returned no matches for this filter — showing local sample JSON.');
+        this.matchesSource.set([]);
+        this.dataMode.set('live');
+        this.lastUpdated.set(this.formatNow());
+        this.apiNotice.set(`No matches found for ${this.formatDateLabel(activeDate)}.`);
       }
     } catch {
       this.useLocalSample('Live API unavailable — showing local sample JSON.');
@@ -192,10 +151,28 @@ export class DashboardComponent implements OnInit {
   }
 
   private useLocalSample(notice: string): void {
-    this.matchesSource.set(this.matchData.getLocalSampleMatches());
+    const sample = this.matchData.getLocalSampleMatches();
+    this.matchesSource.set(sample);
+    this.selectedDate.set(this.pickInitialDate(sample));
     this.dataMode.set('local');
     this.lastUpdated.set(this.formatNow());
     this.apiNotice.set(notice);
+  }
+
+  private pickInitialDate(matches: CricketMatch[]): string {
+    const dates = extractDateOptions(matches);
+    if (dates.includes(this.todayDate)) {
+      return this.todayDate;
+    }
+    return dates[0] ?? this.todayDate;
+  }
+
+  private getTodayIsoDate(): string {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   }
 
   private isLocalEnvironment(): boolean {
@@ -227,6 +204,9 @@ export class DashboardComponent implements OnInit {
   onDateChange(value: string): void {
     this.selectedDate.set(value);
     this.ensureTeamStillValid();
+    if (isPlatformBrowser(this.platformId) && !this.isLocalEnvironment()) {
+      void this.loadLiveMatches();
+    }
   }
 
   onTeamChange(value: string): void {
@@ -251,9 +231,9 @@ export class DashboardComponent implements OnInit {
 
   resetFilters(): void {
     this.selectedLeague.set('');
-    this.selectedDate.set('');
+    this.selectedDate.set(this.pickInitialDate(this.matchesSource()));
     this.selectedTeam.set('');
-    this.selectedStatus.set('');
+    this.selectedStatus.set('Finished');
     this.searchQuery.set('');
     if (isPlatformBrowser(this.platformId) && !this.isLocalEnvironment()) {
       void this.loadLiveMatches();

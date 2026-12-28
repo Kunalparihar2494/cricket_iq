@@ -178,68 +178,60 @@
       <section class="matches-grid" aria-label="Cricket matches">
         @for (match of filteredMatches(); track match.id) {
           <article class="match-card">
-            <button
-              type="button"
-              class="card-trigger"
-              (click)="openScorecard(match)"
-              [attr.aria-label]="'View scorecard for ' + match.homeTeam.name + ' vs ' + match.awayTeam.name"
-            >
-              <div class="card-body">
-                <div class="card-top">
-                  <span class="league-name">{{ match.league }}</span>
-                  <span class="format-badge">{{ match.format }}</span>
-                </div>
-
-                <div class="teams-list">
-                  <div class="team-row">
-                    <div class="team-info">
-                      <app-team-badge
-                        [kind]="match.homeTeam.badge"
-                        [shortName]="match.homeTeam.shortName"
-                        [accentColor]="match.homeTeam.accentColor"
-                        [logoUrl]="match.homeTeam.logoUrl"
-                      />
-                      <span class="team-name">{{ match.homeTeam.name }}</span>
-                    </div>
-                    @if (match.homeTeam.score) {
-                      <span class="team-score">{{ match.homeTeam.score }}</span>
-                    }
-                  </div>
-
-                  <div class="team-row">
-                    <div class="team-info">
-                      <app-team-badge
-                        [kind]="match.awayTeam.badge"
-                        [shortName]="match.awayTeam.shortName"
-                        [accentColor]="match.awayTeam.accentColor"
-                        [logoUrl]="match.awayTeam.logoUrl"
-                      />
-                      <span class="team-name">{{ match.awayTeam.name }}</span>
-                    </div>
-                    @if (match.awayTeam.score) {
-                      <span class="team-score">{{ match.awayTeam.score }}</span>
-                    }
-                  </div>
-                </div>
-
-                <p class="match-note">{{ match.note }}</p>
+            <div class="card-body">
+              <div class="card-top">
+                <span class="league-name">{{ match.league }}</span>
+                <span class="format-badge">{{ match.format }}</span>
               </div>
 
-              <div class="card-meta">
-                <span
-                  class="status-pill"
-                  [class.status-live]="match.isLive"
-                  [class.status-finished]="!match.isLive"
-                >
-                  @if (match.isLive) {
-                    <span class="live-dot" aria-hidden="true"></span>
+              <div class="teams-list">
+                <div class="team-row">
+                  <div class="team-info">
+                    <app-team-badge
+                      [kind]="match.homeTeam.badge"
+                      [shortName]="match.homeTeam.shortName"
+                      [accentColor]="match.homeTeam.accentColor"
+                      [logoUrl]="match.homeTeam.logoUrl"
+                    />
+                    <span class="team-name">{{ match.homeTeam.name }}</span>
+                  </div>
+                  @if (match.homeTeam.score) {
+                    <span class="team-score">{{ match.homeTeam.score }}</span>
                   }
-                  {{ match.status }}
-                </span>
-                <span class="scorecard-hint">Scorecard &rarr;</span>
-                <time class="match-time">{{ match.displayStartTime }}</time>
+                </div>
+
+                <div class="team-row">
+                  <div class="team-info">
+                    <app-team-badge
+                      [kind]="match.awayTeam.badge"
+                      [shortName]="match.awayTeam.shortName"
+                      [accentColor]="match.awayTeam.accentColor"
+                      [logoUrl]="match.awayTeam.logoUrl"
+                    />
+                    <span class="team-name">{{ match.awayTeam.name }}</span>
+                  </div>
+                  @if (match.awayTeam.score) {
+                    <span class="team-score">{{ match.awayTeam.score }}</span>
+                  }
+                </div>
               </div>
-            </button>
+
+              <p class="match-note">{{ match.note }}</p>
+            </div>
+
+            <div class="card-meta">
+              <span
+                class="status-pill"
+                [class.status-live]="match.isLive"
+                [class.status-finished]="!match.isLive"
+              >
+                @if (match.isLive) {
+                  <span class="live-dot" aria-hidden="true"></span>
+                }
+                {{ match.status }}
+              </span>
+              <time class="match-time">{{ match.displayStartTime }}</time>
+            </div>
 
             <div class="card-actions">
               <button
@@ -285,14 +277,3 @@
     }
   </div>
 </main>
-
-<app-scorecard-modal
-  [match]="activeMatch()"
-  [scorecard]="activeScorecard()"
-  [loading]="scorecardLoading()"
-  [error]="scorecardError()"
-  [isDownloadingPdf]="activeMatch() !== null && downloadingId() === activeMatch()?.id"
-  [pdfDownloaded]="activeMatch() !== null && downloadedId() === activeMatch()?.id"
-  (closed)="closeScorecard()"
-  (downloadPdf)="downloadPdf($event)"
-/>
