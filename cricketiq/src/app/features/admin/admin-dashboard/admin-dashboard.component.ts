@@ -16,7 +16,9 @@ import { MatchReportStats, ReportAnalyticsService } from '../../../core/services
 import { HeaderComponent } from '../../../layout/header/header.component';
 import {
   extractLeagueOptions,
+  filterMatchesByDateBracket,
   filterVisibleMatches,
+  formatBracketLabel,
   formatShortDateLabel,
   normalizeLeagueName,
   sortByMostRecent,
@@ -52,6 +54,7 @@ export class AdminDashboardComponent implements OnInit {
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly user = this.auth.user;
+  readonly dateBracketLabel = formatBracketLabel();
   readonly matches = signal<CricketMatch[]>(
     sortByMostRecent(this.matchData.getLocalSampleMatches()),
   );
@@ -434,8 +437,9 @@ export class AdminDashboardComponent implements OnInit {
   private async loadProductionMatches(): Promise<void> {
     try {
       const liveMatches = await firstValueFrom(this.matchData.fetchLiveMatches({ limit: 100 }));
+      const bracketed = filterMatchesByDateBracket(liveMatches);
       if (liveMatches.length > 0) {
-        this.matches.set(sortByMostRecent(liveMatches));
+        this.matches.set(sortByMostRecent(bracketed));
         this.dataMode.set('live');
       }
     } catch {

@@ -25,7 +25,9 @@ import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badg
 import {
   extractLeagueOptions,
   filterMatches,
+  filterMatchesByDateBracket,
   filterVisibleMatches,
+  formatBracketLabel,
 } from '../../shared/utils/match-filters.util';
 
 @Component({
@@ -49,6 +51,7 @@ export class DashboardComponent implements OnInit {
   readonly matchesLoaded = output<CricketMatch[]>();
 
   readonly reportPriceInr = this.cashfree.reportPriceInr;
+  readonly dateBracketLabel = formatBracketLabel();
 
   readonly matchesSource = signal<CricketMatch[]>(this.matchData.getLocalSampleMatches());
   readonly dataMode = signal<'live' | 'local'>('local');
@@ -64,7 +67,7 @@ export class DashboardComponent implements OnInit {
   readonly apiNotice = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
 
-  // Reports only display Upcoming matches allowed by admin visibility rules
+  // Reports display only Upcoming matches within the rolling date bracket (live mode) allowed by admin rules
   readonly visibleMatches = computed<CricketMatch[]>(() => {
     const allowed = filterVisibleMatches(
       this.matchesSource(),
@@ -73,7 +76,8 @@ export class DashboardComponent implements OnInit {
       this.adminContent.allowedLeagues(),
       this.adminContent.restrictToAllowedLeagues(),
     );
-    return allowed.filter((match) => match.status === 'Upcoming');
+    const upcoming = allowed.filter((match) => match.status === 'Upcoming');
+    return this.dataMode() === 'live' ? filterMatchesByDateBracket(upcoming) : upcoming;
   });
 
   readonly availableLeagues = computed(() => extractLeagueOptions(this.visibleMatches()));
@@ -142,12 +146,13 @@ export class DashboardComponent implements OnInit {
           }),
         ),
       ]);
-      this.matchesSource.set(liveMatches);
-      this.matchesLoaded.emit(liveMatches);
+      const bracketed = filterMatchesByDateBracket(liveMatches);
+      this.matchesSource.set(bracketed);
+      this.matchesLoaded.emit(bracketed);
       this.dataMode.set('live');
       this.lastUpdated.set(this.formatNow());
-      if (liveMatches.length === 0) {
-        this.apiNotice.set('No upcoming matches found right now.');
+      if (bracketed.filter((m) => m.status === 'Upcoming').length === 0) {
+        this.apiNotice.set(`No upcoming matches found for ${this.dateBracketLabel}.`);
       }
     } catch {
       this.useLocalSample('Live API unavailable — showing local sample JSON.');

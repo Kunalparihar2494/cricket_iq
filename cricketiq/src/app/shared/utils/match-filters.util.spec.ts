@@ -1,12 +1,19 @@
 import { CricketMatch } from '../../core/models/match.model';
-import { filterVisibleMatches, normalizeLeagueName } from './match-filters.util';
+import {
+  filterMatchesByDateBracket,
+  filterVisibleMatches,
+  formatBracketLabel,
+  getRollingDateBracket,
+  normalizeLeagueName,
+} from './match-filters.util';
 
-function makeMatch(id: string, league: string): CricketMatch {
+function makeMatch(id: string, league: string, date = '2026-12-28', kickoffUtc?: string): CricketMatch {
   return {
     id,
     league,
     format: 'T20',
-    date: '2026-12-28',
+    date,
+    kickoffUtc,
     displayStartTime: '28. dec. · 08:15',
     status: 'Upcoming',
     isLive: false,
@@ -78,5 +85,47 @@ describe('match-filters.util visibility helpers', () => {
       true,
     );
     expect(visible.map((m) => m.id)).toEqual(['bbl-1', 'bbl-2']);
+  });
+});
+
+describe('match-filters.util rolling date bracket', () => {
+  it('computes 28 Dec through 05 Jan on 29 Dec IST', () => {
+    const bracket = getRollingDateBracket(new Date('2026-12-29T10:00:00+05:30'));
+    expect(bracket.today).toBe('2026-12-29');
+    expect(bracket.from).toBe('2026-12-28');
+    expect(bracket.to).toBe('2027-01-05');
+    expect(bracket.dates).toEqual([
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+      '2027-01-03',
+      '2027-01-04',
+      '2027-01-05',
+    ]);
+    expect(formatBracketLabel(bracket)).toBe('28 Dec – 05 Jan');
+  });
+
+  it('shifts cleanly to 29 Dec through 06 Jan on 30 Dec IST', () => {
+    const bracket = getRollingDateBracket(new Date('2026-12-30T00:15:00+05:30'));
+    expect(bracket.today).toBe('2026-12-30');
+    expect(bracket.from).toBe('2026-12-29');
+    expect(bracket.to).toBe('2027-01-06');
+  });
+
+  it('filters matches inclusively in IST and drops older or later fixtures', () => {
+    const bracket = getRollingDateBracket(new Date('2026-12-29T10:00:00+05:30'));
+    const matches = [
+      makeMatch('too-old', 'BBL', '2026-12-27', '2026-12-27T12:00:00.000Z'), // 27 Dec 17:30 IST
+      makeMatch('ist-rollover-in', 'BBL', '2026-12-27', '2026-12-27T20:00:00.000Z'), // 28 Dec 01:30 IST
+      makeMatch('today', 'BBL', '2026-12-29', '2026-12-29T08:15:00.000Z'), // 29 Dec 13:45 IST
+      makeMatch('end-edge', 'BBL', '2027-01-05', '2027-01-05T18:00:00.000Z'), // 05 Jan 23:30 IST
+      makeMatch('too-far', 'BBL', '2027-01-05', '2027-01-05T19:00:00.000Z'), // 06 Jan 00:30 IST
+    ];
+
+    const filtered = filterMatchesByDateBracket(matches, bracket);
+    expect(filtered.map((m) => m.id)).toEqual(['ist-rollover-in', 'today', 'end-edge']);
   });
 });

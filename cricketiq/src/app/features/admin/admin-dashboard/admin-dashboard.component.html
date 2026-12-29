@@ -9,6 +9,9 @@
         <p class="subtitle">
           Signed in as <strong>{{ user()?.username || 'Admin' }}</strong>
           &middot; Source: <strong>{{ dataMode() === 'live' ? 'Live API' : 'Local JSON' }}</strong>
+          @if (dataMode() === 'live') {
+            &middot; Window: <strong>{{ dateBracketLabel }}</strong>
+          }
           &middot; Public users download PDFs without login.
         </p>
       </div>

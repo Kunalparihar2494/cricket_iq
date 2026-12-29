@@ -184,3 +184,82 @@ export function filterVisibleMatches(
     return true;
   });
 }
+
+export interface DateBracket {
+  today: string;
+  from: string;
+  to: string;
+  dates: string[];
+  timeZone: string;
+}
+
+export const MATCH_BRACKET_TIME_ZONE = 'Asia/Kolkata';
+export const MATCH_BRACKET_DAYS_BEFORE = 1;
+export const MATCH_BRACKET_DAYS_AFTER = 7;
+
+export function getIstDateString(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: MATCH_BRACKET_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  return year && month && day ? `${year}-${month}-${day}` : '';
+}
+
+export function shiftIsoDate(isoDate: string, offsetDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Computes the rolling cricket schedule bracket in IST:
+ * yesterday (-1 day) through 7 days ahead (+7 days), inclusive.
+ * Example: on 29 Dec -> 28 Dec, 29, 30, 31, 01, 02, 03, 04, 05 Jan.
+ */
+export function getRollingDateBracket(
+  referenceDate: Date = new Date(),
+  daysBefore = MATCH_BRACKET_DAYS_BEFORE,
+  daysAfter = MATCH_BRACKET_DAYS_AFTER,
+): DateBracket {
+  const today = getIstDateString(referenceDate);
+  const from = shiftIsoDate(today, -daysBefore);
+  const to = shiftIsoDate(today, daysAfter);
+  const dates: string[] = [];
+  for (let offset = -daysBefore; offset <= daysAfter; offset += 1) {
+    dates.push(shiftIsoDate(today, offset));
+  }
+  return { today, from, to, dates, timeZone: MATCH_BRACKET_TIME_ZONE };
+}
+
+export function filterMatchesByDateBracket(
+  matches: CricketMatch[],
+  bracket: DateBracket = getRollingDateBracket(),
+): CricketMatch[] {
+  return matches.filter((match) => {
+    const matchDate = match.kickoffUtc ? getIstDateString(match.kickoffUtc) : match.date;
+    return Boolean(matchDate && matchDate >= bracket.from && matchDate <= bracket.to);
+  });
+}
+
+export function formatBracketLabel(bracket: DateBracket = getRollingDateBracket()): string {
+  const fmt = (iso: string): string => {
+    const parsed = new Date(`${iso}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      timeZone: 'UTC',
+    });
+  };
+  return `${fmt(bracket.from)} – ${fmt(bracket.to)}`;
+}
+
