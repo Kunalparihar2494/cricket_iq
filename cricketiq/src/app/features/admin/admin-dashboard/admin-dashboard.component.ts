@@ -1,10 +1,15 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { CricketMatch } from '../../../core/models/match.model';
-import { AdminContentService, UploadedPdfMeta } from '../../../core/services/admin-content.service';
+import {
+  AdminContentService,
+  DEFAULT_HOME_BANNER,
+  HomeBannerConfig,
+  UploadedPdfMeta,
+} from '../../../core/services/admin-content.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { MatchDataService } from '../../../core/services/match-data.service';
 import { MatchReportStats, ReportAnalyticsService } from '../../../core/services/report-analytics.service';
@@ -320,11 +325,60 @@ export class AdminDashboardComponent implements OnInit {
   );
   readonly uploadedCount = computed(() => Object.keys(this.adminContent.uploadedPdfs()).length);
   readonly cloudEnabled = computed(() => this.adminContent.cloudEnabled() || this.analytics.cloudEnabled());
-  readonly hasUnsavedChanges = this.adminContent.hasUnsavedChanges;
+  readonly bannerDraft = signal<HomeBannerConfig>({ ...DEFAULT_HOME_BANNER });
+  readonly bannerDirty = signal(false);
+
+  readonly bannerMatchOptions = computed<CricketMatch[]>(() => {
+    const all = this.matches();
+    const upcoming = all.filter((m) => m.status === 'Upcoming');
+    const selectedId = this.bannerDraft().matchId?.trim();
+    if (selectedId && !upcoming.some((m) => m.id === selectedId)) {
+      const match = all.find((m) => m.id === selectedId);
+      if (match) {
+        return [match, ...upcoming];
+      }
+    }
+    return upcoming;
+  });
+
+  readonly bannerPreviewMatch = computed<CricketMatch | null>(() => {
+    const selectedId = this.bannerDraft().matchId?.trim();
+    const all = this.matches();
+    if (selectedId) {
+      return all.find((m) => m.id === selectedId) ?? null;
+    }
+    return all.find((m) => m.status === 'Upcoming') ?? null;
+  });
+
+  readonly bannerPreviewHeadline = computed<{ prefix: string; accent: string }>(() => {
+    const raw = (this.bannerDraft().headline || DEFAULT_HOME_BANNER.headline).trim();
+    const words = raw.split(/\s+/).filter(Boolean);
+    if (words.length <= 1) {
+      return { prefix: '', accent: raw };
+    }
+    const accentCount = words.length >= 3 ? 2 : 1;
+    return {
+      prefix: words.slice(0, words.length - accentCount).join(' '),
+      accent: words.slice(words.length - accentCount).join(' '),
+    };
+  });
+
+  readonly hasUnsavedChanges = computed(
+    () => this.adminContent.hasUnsavedChanges() || this.bannerDirty(),
+  );
   readonly isSavingVisibility = this.adminContent.isSavingVisibility;
   readonly lastSavedAt = this.adminContent.lastSavedAt;
   readonly hiddenMatchesCount = computed(() => this.adminContent.hiddenMatchIds().length);
   readonly recentOrders = this.analytics.recentOrders;
+
+  constructor() {
+    effect(() => {
+      const saved = this.adminContent.homeBanner();
+      if (!this.bannerDirty()) {
+        this.bannerDraft.set({ ...saved });
+      }
+    });
+  }
 
   ngOnInit(): void {
     if (isPlatformBrowser(this.platformId)) {
@@ -338,15 +392,30 @@ export class AdminDashboardComponent implements OnInit {
     }
   }
 
+  updateBannerDraft(patch: Partial<HomeBannerConfig>): void {
+    this.bannerDirty.set(true);
+    this.bannerDraft.update((current) => ({ ...current, ...patch }));
+  }
+
+  resetBannerToDefault(): void {
+    this.bannerDirty.set(true);
+    this.bannerDraft.set({ ...DEFAULT_HOME_BANNER });
+  }
+
   async saveVisibilityChanges(): Promise<void> {
     if (this.isSavingVisibility()) {
       return;
     }
+    if (this.bannerDirty()) {
+      this.adminContent.setHomeBanner(this.bannerDraft());
+    }
     const result = await this.adminContent.saveVisibilityToDb(this.leagueOptions());
     if (!result.ok) {
-      this.setFeedback('error', result.error || 'Could not save visibility settings to database.');
+      this.setFeedback('error', result.error || 'Could not save settings to database.');
       return;
     }
+    this.bannerDirty.set(false);
+    this.bannerDraft.set({ ...this.adminContent.homeBanner() });
     const allowedCount = this.adminContent.allowedLeagues().length;
     const hiddenL = this.adminContent.hiddenLeagues().length;
     const hiddenM = this.adminContent.hiddenMatchIds().length;
@@ -357,8 +426,8 @@ export class AdminDashboardComponent implements OnInit {
     this.setFeedback(
       'success',
       this.adminContent.cloudEnabled()
-        ? `Saved to Supabase DB${timeLabel} (${scopeLabel}, ${hiddenM} hidden matches).`
-        : `Saved locally (${scopeLabel}, ${hiddenM} hidden matches).`,
+        ? `Saved banner & visibility to Supabase DB${timeLabel} (${scopeLabel}, ${hiddenM} hidden matches).`
+        : `Saved banner & visibility locally (${scopeLabel}, ${hiddenM} hidden matches).`,
     );
   }
 

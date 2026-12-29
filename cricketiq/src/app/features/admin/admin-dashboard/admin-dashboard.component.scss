@@ -992,13 +992,111 @@
   }
 }
 
+.banner-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.banner-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.banner-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1.35rem 1.2rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgb(250 204 21 / 0.25);
+  background:
+    radial-gradient(circle at 80% 15%, rgb(30 64 175 / 0.28), transparent 55%),
+    linear-gradient(180deg, #061b3a 0%, #030e20 100%);
+  text-align: center;
+}
+
+.preview-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.preview-headline {
+  font-size: clamp(1.3rem, 2.3vw, 1.8rem);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.1;
+  color: #ffffff;
+}
+
+.preview-gold {
+  color: #facc15;
+}
+
+.preview-sub {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.preview-strong {
+  color: #f8fafc;
+}
+
+.preview-brush {
+  display: inline-block;
+  padding: 0.16rem 0.65rem;
+  border-radius: 0.25rem;
+  background-color: #facc15;
+  color: #061830;
+  font-weight: 800;
+  transform: skewX(-8deg);
+}
+
+.preview-match-pill {
+  margin-block-start: 0.35rem;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.5rem;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.preview-today {
+  padding: 0.14rem 0.42rem;
+  border-radius: 0.25rem;
+  background-color: #dc2626;
+  color: #ffffff;
+  font-size: 0.64rem;
+  letter-spacing: 0.03em;
+}
+
 @media (max-width: 960px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .calculator-grid,
-  .analytics-split {
+  .analytics-split,
+  .banner-editor-grid {
     grid-template-columns: 1fr;
   }
 

@@ -15,12 +15,27 @@ interface StoredPdfRecord extends UploadedPdfMeta {
   data: ArrayBuffer;
 }
 
+export interface HomeBannerConfig {
+  matchId: string;
+  headline: string;
+  subStrong: string;
+  catchyLine: string;
+}
+
+export const DEFAULT_HOME_BANNER: HomeBannerConfig = {
+  matchId: '',
+  headline: 'Want to Win Big?',
+  subStrong: 'Protect Your Profit.',
+  catchyLine: 'Follow Data, Not Emotions.',
+};
+
 interface SettingsResponse {
   configured: boolean;
   hiddenLeagues: string[];
   allowedLeagues?: string[];
   restrictToAllowedLeagues?: boolean;
   hiddenMatchIds: string[];
+  homeBanner?: Partial<HomeBannerConfig>;
   customPdfs: Record<string, UploadedPdfMeta>;
   updatedAt?: string | null;
 }
@@ -38,6 +53,7 @@ const HIDDEN_LEAGUES_KEY = 'ciq_hidden_leagues';
 const ALLOWED_LEAGUES_KEY = 'ciq_allowed_leagues';
 const RESTRICT_LEAGUES_KEY = 'ciq_restrict_allowed_leagues';
 const HIDDEN_MATCHES_KEY = 'ciq_hidden_matches';
+const HOME_BANNER_KEY = 'ciq_home_banner';
 const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
 
 @Injectable({
@@ -51,6 +67,7 @@ export class AdminContentService {
   readonly allowedLeagues = signal<string[]>([]);
   readonly restrictToAllowedLeagues = signal<boolean>(false);
   readonly hiddenMatchIds = signal<string[]>([]);
+  readonly homeBanner = signal<HomeBannerConfig>({ ...DEFAULT_HOME_BANNER });
   readonly uploadedPdfs = signal<Record<string, UploadedPdfMeta>>({});
   readonly storageReady = signal(false);
   readonly cloudEnabled = signal(false);
@@ -69,6 +86,7 @@ export class AdminContentService {
       this.loadHiddenLeagues();
       this.loadAllowedLeagues();
       this.loadHiddenMatches();
+      this.loadHomeBanner();
       void this.refreshPdfMetadata();
     }
   }
@@ -115,15 +133,18 @@ export class AdminContentService {
             const matchIds = Array.isArray(res.hiddenMatchIds)
               ? res.hiddenMatchIds.map((id) => String(id).trim()).filter(Boolean)
               : [];
+            const banner = this.normalizeBanner(res.homeBanner);
             this.hiddenLeagues.set(Array.from(new Set(leagues)));
             this.allowedLeagues.set(Array.from(new Set(allowed)));
             this.restrictToAllowedLeagues.set(restrict);
             this.hiddenMatchIds.set(Array.from(new Set(matchIds)));
+            this.homeBanner.set(banner);
             this.lastSavedAt.set(res.updatedAt || null);
             this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
             this.mirrorLocalStorage(ALLOWED_LEAGUES_KEY, this.allowedLeagues());
             this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, restrict ? '1' : '0');
             this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
+            this.mirrorRawLocalStorage(HOME_BANNER_KEY, JSON.stringify(banner));
           } else {
             // Keep unsaved changes pending so admin clicks Save Changes (or save queue pushes)
             this.hasUnsavedChanges.set(true);
@@ -144,6 +165,16 @@ export class AdminContentService {
     })();
 
     return this.syncPromise;
+  }
+
+  setHomeBanner(patch: Partial<HomeBannerConfig>): void {
+    const next = this.normalizeBanner({ ...this.homeBanner(), ...patch });
+    this.visibilityVersion += 1;
+    this.homeBanner.set(next);
+    this.mirrorRawLocalStorage(HOME_BANNER_KEY, JSON.stringify(next));
+    if (!this.isLocalEnvironment()) {
+      this.hasUnsavedChanges.set(true);
+    }
   }
 
   isLeagueVisible(league: string): boolean {
@@ -497,6 +528,7 @@ export class AdminContentService {
     this.mirrorLocalStorage(ALLOWED_LEAGUES_KEY, this.allowedLeagues());
     this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, this.restrictToAllowedLeagues() ? '1' : '0');
     this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
+    this.mirrorRawLocalStorage(HOME_BANNER_KEY, JSON.stringify(this.homeBanner()));
 
     if (this.isLocalEnvironment()) {
       const now = new Date().toISOString();
@@ -528,6 +560,7 @@ export class AdminContentService {
       allowedLeagues: [...this.allowedLeagues()],
       restrictToAllowedLeagues: this.restrictToAllowedLeagues(),
       hiddenMatchIds: [...this.hiddenMatchIds()],
+      homeBanner: { ...this.homeBanner() },
     };
 
     const runSave = async (): Promise<VisibilitySaveResult> => {
@@ -539,11 +572,15 @@ export class AdminContentService {
             allowedLeagues?: string[];
             restrictToAllowedLeagues?: boolean;
             hiddenMatchIds?: string[];
+            homeBanner?: Partial<HomeBannerConfig>;
             updatedAt?: string | null;
           }>('/api/settings', payload, { withCredentials: true }),
         );
         this.cloudEnabled.set(true);
         this.lastSyncError.set(null);
+        if (saved?.homeBanner) {
+          this.homeBanner.set(this.normalizeBanner(saved.homeBanner));
+        }
         if (saved?.updatedAt) {
           this.lastSavedAt.set(saved.updatedAt);
         }
@@ -565,6 +602,35 @@ export class AdminContentService {
 
     this.saveQueue = this.saveQueue.then(runSave, runSave);
     return this.saveQueue;
+  }
+
+  private normalizeBanner(raw?: Partial<HomeBannerConfig> | null): HomeBannerConfig {
+    const clean = (val: unknown, fallback: string, maxLen = 120): string => {
+      if (typeof val === 'string') {
+        const trimmed = val.trim().slice(0, maxLen);
+        return trimmed || fallback;
+      }
+      return fallback;
+    };
+    return {
+      matchId: typeof raw?.matchId === 'string' ? raw.matchId.trim().slice(0, 120) : '',
+      headline: clean(raw?.headline, DEFAULT_HOME_BANNER.headline, 80),
+      subStrong: clean(raw?.subStrong, DEFAULT_HOME_BANNER.subStrong, 80),
+      catchyLine: clean(raw?.catchyLine, DEFAULT_HOME_BANNER.catchyLine, 120),
+    };
+  }
+
+  private loadHomeBanner(): void {
+    try {
+      const raw = localStorage.getItem(HOME_BANNER_KEY);
+      if (!raw) {
+        this.homeBanner.set({ ...DEFAULT_HOME_BANNER });
+        return;
+      }
+      this.homeBanner.set(this.normalizeBanner(JSON.parse(raw) as Partial<HomeBannerConfig>));
+    } catch {
+      this.homeBanner.set({ ...DEFAULT_HOME_BANNER });
+    }
   }
 
   private setAllowedLeaguesState(leagues: string[], restrict: boolean): void {

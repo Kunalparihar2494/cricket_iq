@@ -1,5 +1,15 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, inject, isDevMode, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  input,
+  isDevMode,
+  OnInit,
+  output,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -14,7 +24,6 @@ import { PaymentModalComponent } from '../../shared/components/payment-modal/pay
 import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badge.component';
 import {
   extractLeagueOptions,
-  extractTeamOptions,
   filterMatches,
   filterVisibleMatches,
 } from '../../shared/utils/match-filters.util';
@@ -36,13 +45,10 @@ export class DashboardComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
 
+  readonly embedded = input<boolean>(false);
+  readonly matchesLoaded = output<CricketMatch[]>();
+
   readonly reportPriceInr = this.cashfree.reportPriceInr;
-  readonly statusOptions = [
-    { label: 'All statuses', value: '' },
-    { label: 'Finished', value: 'Finished' },
-    { label: 'In play', value: 'In play' },
-    { label: 'Upcoming', value: 'Upcoming' },
-  ];
 
   readonly matchesSource = signal<CricketMatch[]>(this.matchData.getLocalSampleMatches());
   readonly dataMode = signal<'live' | 'local'>('local');
@@ -50,8 +56,6 @@ export class DashboardComponent implements OnInit {
   readonly lastUpdated = signal('Local JSON');
 
   readonly selectedLeague = signal('');
-  readonly selectedTeam = signal('');
-  readonly selectedStatus = signal('');
   readonly searchQuery = signal('');
 
   readonly downloadingId = signal<string | null>(null);
@@ -60,54 +64,37 @@ export class DashboardComponent implements OnInit {
   readonly apiNotice = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
 
-  // Exclude leagues or individual matches hidden by admin (strict allow-list prevents new upcoming leagues from leaking)
-  readonly visibleMatches = computed<CricketMatch[]>(() =>
-    filterVisibleMatches(
+  // Reports only display Upcoming matches allowed by admin visibility rules
+  readonly visibleMatches = computed<CricketMatch[]>(() => {
+    const allowed = filterVisibleMatches(
       this.matchesSource(),
       this.adminContent.hiddenLeagues(),
       this.adminContent.hiddenMatchIds(),
       this.adminContent.allowedLeagues(),
       this.adminContent.restrictToAllowedLeagues(),
-    ),
-  );
+    );
+    return allowed.filter((match) => match.status === 'Upcoming');
+  });
 
   readonly availableLeagues = computed(() => extractLeagueOptions(this.visibleMatches()));
-
-  // Scope team options to active league and status so dropdown stays relevant
-  readonly availableTeams = computed(() => {
-    const scoped = filterMatches(this.visibleMatches(), {
-      league: this.selectedLeague(),
-      date: '',
-      team: '',
-      status: this.selectedStatus(),
-      search: '',
-    });
-    return extractTeamOptions(scoped);
-  });
 
   readonly filteredMatches = computed<CricketMatch[]>(() =>
     filterMatches(this.visibleMatches(), {
       league: this.selectedLeague(),
       date: '',
-      team: this.selectedTeam(),
-      status: this.selectedStatus(),
+      team: '',
+      status: 'Upcoming',
       search: this.searchQuery(),
     }),
   );
 
-  readonly hasActiveFilters = computed(
-    () =>
-      Boolean(
-        this.selectedLeague() ||
-          this.selectedTeam() ||
-          this.selectedStatus() ||
-          this.searchQuery().trim(),
-      ),
+  readonly hasActiveFilters = computed(() =>
+    Boolean(this.selectedLeague() || this.searchQuery().trim()),
   );
 
   readonly matchCountLabel = computed(() => {
     const count = this.filteredMatches().length;
-    return count === 1 ? '1 match' : `${count} matches`;
+    return count === 1 ? '1 upcoming match' : `${count} upcoming matches`;
   });
 
   ngOnInit(): void {
@@ -115,9 +102,11 @@ export class DashboardComponent implements OnInit {
       return;
     }
 
-    const orderId = this.route.snapshot.queryParamMap.get('cf_order_id');
+    const orderId = this.embedded()
+      ? null
+      : this.route.snapshot.queryParamMap.get('cf_order_id');
     if (this.isLocalEnvironment()) {
-      this.useLocalSample('Local mode — displaying all matches from pasted BigBallSports JSON.');
+      this.useLocalSample('Local mode — showing upcoming matches from local sample JSON.');
       if (orderId) {
         void this.handleCashfreeReturn(orderId);
       }
@@ -136,7 +125,7 @@ export class DashboardComponent implements OnInit {
     }
 
     if (isPlatformBrowser(this.platformId) && this.isLocalEnvironment()) {
-      this.useLocalSample('Local mode — reloaded all matches from pasted BigBallSports JSON.');
+      this.useLocalSample('Local mode — reloaded upcoming matches from local sample JSON.');
       return;
     }
 
@@ -144,25 +133,21 @@ export class DashboardComponent implements OnInit {
     this.apiNotice.set(null);
 
     try {
-      const apiStatus = this.toApiStatus(this.selectedStatus());
       const [, liveMatches] = await Promise.all([
         this.adminContent.syncFromServer(true),
         firstValueFrom(
           this.matchData.fetchLiveMatches({
             limit: 100,
-            ...(apiStatus ? { status: apiStatus } : {}),
+            status: 'scheduled',
           }),
         ),
       ]);
-      if (liveMatches.length > 0) {
-        this.matchesSource.set(liveMatches);
-        this.dataMode.set('live');
-        this.lastUpdated.set(this.formatNow());
-      } else {
-        this.matchesSource.set([]);
-        this.dataMode.set('live');
-        this.lastUpdated.set(this.formatNow());
-        this.apiNotice.set('No matches found for the selected status.');
+      this.matchesSource.set(liveMatches);
+      this.matchesLoaded.emit(liveMatches);
+      this.dataMode.set('live');
+      this.lastUpdated.set(this.formatNow());
+      if (liveMatches.length === 0) {
+        this.apiNotice.set('No upcoming matches found right now.');
       }
     } catch {
       this.useLocalSample('Live API unavailable — showing local sample JSON.');
@@ -172,7 +157,9 @@ export class DashboardComponent implements OnInit {
   }
 
   private useLocalSample(notice: string): void {
-    this.matchesSource.set(this.matchData.getLocalSampleMatches());
+    const local = this.matchData.getLocalSampleMatches();
+    this.matchesSource.set(local);
+    this.matchesLoaded.emit(local);
     this.dataMode.set('local');
     this.lastUpdated.set(this.formatNow());
     this.apiNotice.set(notice);
@@ -186,34 +173,8 @@ export class DashboardComponent implements OnInit {
     return hostname === 'localhost' || hostname === '127.0.0.1';
   }
 
-  private toApiStatus(uiStatus: string): string | undefined {
-    switch (uiStatus) {
-      case 'Finished':
-        return 'finished';
-      case 'In play':
-        return 'live';
-      case 'Upcoming':
-        return 'scheduled';
-      default:
-        return undefined;
-    }
-  }
-
   onLeagueChange(value: string): void {
     this.selectedLeague.set(value);
-    this.ensureTeamStillValid();
-  }
-
-  onTeamChange(value: string): void {
-    this.selectedTeam.set(value);
-  }
-
-  onStatusChange(value: string): void {
-    this.selectedStatus.set(value);
-    this.ensureTeamStillValid();
-    if (isPlatformBrowser(this.platformId) && !this.isLocalEnvironment()) {
-      void this.loadLiveMatches();
-    }
   }
 
   onSearchChange(value: string): void {
@@ -226,18 +187,7 @@ export class DashboardComponent implements OnInit {
 
   resetFilters(): void {
     this.selectedLeague.set('');
-    this.selectedTeam.set('');
-    this.selectedStatus.set('');
     this.searchQuery.set('');
-    if (isPlatformBrowser(this.platformId) && !this.isLocalEnvironment()) {
-      void this.loadLiveMatches();
-    }
-  }
-
-  private ensureTeamStillValid(): void {
-    if (this.selectedTeam() && !this.availableTeams().includes(this.selectedTeam())) {
-      this.selectedTeam.set('');
-    }
   }
 
   hasCustomPdf(matchId: string): boolean {

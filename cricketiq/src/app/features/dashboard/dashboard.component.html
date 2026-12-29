@@ -1,11 +1,17 @@
-<app-header />
+@if (!embedded()) {
+  <app-header />
+}
 
-<main class="dashboard-page">
+<section class="dashboard-page" [class.dashboard-embedded]="embedded()">
   <div class="dashboard-shell">
     <header class="dashboard-header">
       <div class="header-row">
         <div>
-          <h1>Live Cricket Scores</h1>
+          @if (embedded()) {
+            <h2>Upcoming Match Reports</h2>
+          } @else {
+            <h1>Upcoming Match Reports</h1>
+          }
           <p class="subtitle">
             Updated {{ lastUpdated() }} &middot; {{ matchCountLabel() }}
             <span
@@ -51,9 +57,9 @@
       <p class="notice-banner" role="status">{{ apiNotice() }}</p>
     }
 
-    <!-- Filter Controls: League, Team, Status & Search -->
-    <section class="filters-panel" aria-label="Filter matches">
-      <div class="filters-grid">
+    <!-- Filter Controls: League & Search only -->
+    <section class="filters-panel" aria-label="Filter upcoming matches">
+      <div class="filters-grid filters-grid-two">
         <label class="filter-field">
           <span class="filter-label">League</span>
           <select
@@ -69,35 +75,6 @@
           </select>
         </label>
 
-        <label class="filter-field">
-          <span class="filter-label">Team</span>
-          <select
-            class="filter-select"
-            [ngModel]="selectedTeam()"
-            (ngModelChange)="onTeamChange($event)"
-            aria-label="Filter by team"
-          >
-            <option value="">All teams ({{ availableTeams().length }})</option>
-            @for (team of availableTeams(); track team) {
-              <option [value]="team">{{ team }}</option>
-            }
-          </select>
-        </label>
-
-        <label class="filter-field">
-          <span class="filter-label">Status</span>
-          <select
-            class="filter-select"
-            [ngModel]="selectedStatus()"
-            (ngModelChange)="onStatusChange($event)"
-            aria-label="Filter by match status"
-          >
-            @for (opt of statusOptions; track opt.value) {
-              <option [value]="opt.value">{{ opt.label }}</option>
-            }
-          </select>
-        </label>
-
         <div class="filter-field search-wrap">
           <span class="filter-label">Search</span>
           <div class="search-field">
@@ -105,8 +82,8 @@
               type="search"
               [ngModel]="searchQuery()"
               (ngModelChange)="onSearchChange($event)"
-              placeholder="Team, league, or status..."
-              aria-label="Search matches"
+              placeholder="Search team or league..."
+              aria-label="Search upcoming matches"
               class="search-input"
             />
             @if (searchQuery()) {
@@ -237,7 +214,7 @@
       <section class="empty-state">
         <p class="empty-title">No matches found</p>
         <p class="empty-subtitle">
-          Try clearing one of the filters or pick another league, date, or team.
+          Try clearing the search or pick another league.
         </p>
         <button type="button" class="reset-btn" (click)="resetFilters()">
           Reset filters
@@ -245,11 +222,11 @@
       </section>
     }
   </div>
-</main>
+</section>
 
 <app-payment-modal
   [match]="paymentMatch()"
-  returnPath="/reports"
+  [returnPath]="embedded() ? '/' : '/reports'"
   (closed)="onPaymentModalClosed()"
   (paymentSuccess)="onPaymentSuccess($event)"
 />

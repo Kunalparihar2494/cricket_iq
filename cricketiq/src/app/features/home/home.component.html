@@ -9,11 +9,14 @@
     <div class="container hero-content">
       <div class="hero-heading">
         <h1>
-          Want to <span class="gold-text">Win Big?</span>
+          @if (headlineParts().prefix) {
+            {{ headlineParts().prefix }}
+          }
+          <span class="gold-text">{{ headlineParts().accent }}</span>
         </h1>
         <p class="hero-subtitle">
-          <span class="sub-strong">Protect Your Profit.</span>
-          <span class="highlight-brush">Follow Data, Not Emotions.</span>
+          <span class="sub-strong">{{ bannerConfig().subStrong }}</span>
+          <span class="highlight-brush">{{ bannerConfig().catchyLine }}</span>
         </p>
       </div>
 
@@ -27,42 +30,50 @@
             </svg>
             TODAY'S MATCH
           </span>
-          <span class="series-label">{{ featuredMatch.league }}</span>
+          <span class="series-label">{{ activeBannerMatch().league }}</span>
         </div>
 
         <div class="matchup-row">
           <div class="team-block team-home">
-            <svg class="club-crest" viewBox="0 0 48 48" aria-hidden="true">
-              <path
-                d="M27 4 10 27h12l-2 17 18-24H26l1-16z"
-                fill="#b8f919"
-                stroke="#0f172a"
-                stroke-width="2.5"
-                stroke-linejoin="round"
+            @if (showLogo(activeBannerMatch().homeTeam.logoUrl)) {
+              <img
+                [src]="activeBannerMatch().homeTeam.logoUrl"
+                [alt]="activeBannerMatch().homeTeam.name + ' logo'"
+                class="club-logo-img"
+                (error)="markLogoFailed(activeBannerMatch().homeTeam.logoUrl)"
               />
-            </svg>
-            <span class="club-name">{{ featuredMatch.homeTeam.name }}</span>
+            } @else {
+              <span
+                class="club-initials"
+                [style.backgroundColor]="activeBannerMatch().homeTeam.accentColor"
+                aria-hidden="true"
+              >
+                {{ activeBannerMatch().homeTeam.shortName.slice(0, 3) }}
+              </span>
+            }
+            <span class="club-name">{{ activeBannerMatch().homeTeam.name }}</span>
           </div>
 
           <span class="vs-pill" aria-hidden="true">VS</span>
 
           <div class="team-block team-away">
-            <span class="club-name club-name-right">{{ featuredMatch.awayTeam.name }}</span>
-            <svg class="club-crest" viewBox="0 0 48 48" aria-hidden="true">
-              <circle cx="24" cy="24" r="19" fill="#e11d48" />
-              <text
-                x="24"
-                y="31"
-                text-anchor="middle"
-                font-size="22"
-                font-weight="900"
-                font-style="italic"
-                fill="#ffffff"
-                font-family="system-ui, sans-serif"
+            <span class="club-name club-name-right">{{ activeBannerMatch().awayTeam.name }}</span>
+            @if (showLogo(activeBannerMatch().awayTeam.logoUrl)) {
+              <img
+                [src]="activeBannerMatch().awayTeam.logoUrl"
+                [alt]="activeBannerMatch().awayTeam.name + ' logo'"
+                class="club-logo-img"
+                (error)="markLogoFailed(activeBannerMatch().awayTeam.logoUrl)"
+              />
+            } @else {
+              <span
+                class="club-initials"
+                [style.backgroundColor]="activeBannerMatch().awayTeam.accentColor"
+                aria-hidden="true"
               >
-                R
-              </text>
-            </svg>
+                {{ activeBannerMatch().awayTeam.shortName.slice(0, 3) }}
+              </span>
+            }
           </div>
         </div>
 
@@ -72,7 +83,7 @@
               <rect x="3" y="4" width="18" height="18" rx="2" />
               <path d="M16 2v4M8 2v4M3 10h18" />
             </svg>
-            27 Dec 2026
+            {{ bannerDateLabel() }}
           </span>
           <span class="meta-sep" aria-hidden="true"></span>
           <span class="meta-item">
@@ -80,7 +91,7 @@
               <circle cx="12" cy="12" r="9" />
               <path d="M12 7v5l3 2" />
             </svg>
-            1:45 PM IST
+            {{ bannerTimeLabel() }}
           </span>
           <span class="meta-sep" aria-hidden="true"></span>
           <span class="meta-item">
@@ -88,7 +99,7 @@
               <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
               <circle cx="12" cy="11" r="2.2" />
             </svg>
-            {{ featuredMatch.venue }}
+            {{ bannerVenueLabel() }}
           </span>
         </div>
 
@@ -133,7 +144,7 @@
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 21h14" />
               </svg>
-              <span>Download Paid PDF</span>
+              <span>{{ hasCustomPdf(activeBannerMatch().id) ? 'Download Paid Report PDF' : 'Download Paid PDF' }}</span>
             } @else {
               <svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12" />
@@ -198,6 +209,11 @@
       </ul>
     </div>
   </section>
+
+  <!-- ── Upcoming Match Reports (Merged in Continuation) ────────────────── -->
+  <div id="reports-section">
+    <app-dashboard [embedded]="true" (matchesLoaded)="onMatchesLoaded($event)" />
+  </div>
 
   <!-- ── How It Works (White Section) ───────────────────────────────────── -->
   <section class="how-section" id="how-it-works">
@@ -269,8 +285,8 @@
           that helps you protect your edge.
         </p>
         <div class="why-actions">
-          <a routerLink="/reports" class="explore-btn">
-            Explore Live Match Reports
+          <a routerLink="/" fragment="reports-section" class="explore-btn">
+            Explore Upcoming Match Reports
             <span aria-hidden="true">→</span>
           </a>
         </div>
@@ -309,5 +325,5 @@
   [match]="paymentMatch()"
   returnPath="/"
   (closed)="onPaymentModalClosed()"
-  (paymentSuccess)="onPaymentSuccess()"
+  (paymentSuccess)="onPaymentSuccess($event)"
 />

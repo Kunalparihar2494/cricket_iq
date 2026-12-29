@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { AdminContentService } from './admin-content.service';
+import { AdminContentService, DEFAULT_HOME_BANNER } from './admin-content.service';
 
 describe('AdminContentService visibility rules', () => {
   let service: AdminContentService;
@@ -97,6 +97,7 @@ describe('AdminContentService visibility rules', () => {
       allowedLeagues: [],
       restrictToAllowedLeagues: false,
       hiddenMatchIds: [],
+      homeBanner: { ...DEFAULT_HOME_BANNER },
     });
     pushReq.flush({ ok: true, updatedAt: '2026-12-29T06:20:00.000Z' });
 
@@ -153,6 +154,7 @@ describe('AdminContentService visibility rules', () => {
       allowedLeagues: [],
       restrictToAllowedLeagues: false,
       hiddenMatchIds: [],
+      homeBanner: { ...DEFAULT_HOME_BANNER },
     });
     req1.flush({ ok: true });
 
@@ -166,6 +168,7 @@ describe('AdminContentService visibility rules', () => {
       allowedLeagues: [],
       restrictToAllowedLeagues: false,
       hiddenMatchIds: ['match-99'],
+      homeBanner: { ...DEFAULT_HOME_BANNER },
     });
     req2.flush({ ok: true });
 
@@ -186,5 +189,44 @@ describe('AdminContentService visibility rules', () => {
     expect(service.isLeagueVisible('ODI CRICKET')).toBeFalse();
     // Brand-new future league returned by status=scheduled must be blocked automatically
     expect(service.isLeagueVisible('SA20')).toBeFalse();
+  });
+
+  it('updates and persists homeBanner config alongside visibility settings', async () => {
+    spyOn<any>(service, 'isLocalEnvironment').and.returnValue(false);
+
+    service.setHomeBanner({
+      matchId: 'match-bbl-9',
+      headline: 'Play Smart Today?',
+      subStrong: 'Trust Every Number.',
+      catchyLine: 'Data Beats Luck Every Time.',
+    });
+
+    expect(service.hasUnsavedChanges()).toBeTrue();
+    expect(service.homeBanner()).toEqual({
+      matchId: 'match-bbl-9',
+      headline: 'Play Smart Today?',
+      subStrong: 'Trust Every Number.',
+      catchyLine: 'Data Beats Luck Every Time.',
+    });
+
+    const savePromise = service.saveVisibilityToDb();
+    await Promise.resolve();
+    const putReq = httpMock.expectOne('/api/settings');
+    expect(putReq.request.method).toBe('PUT');
+    expect(putReq.request.body.homeBanner).toEqual({
+      matchId: 'match-bbl-9',
+      headline: 'Play Smart Today?',
+      subStrong: 'Trust Every Number.',
+      catchyLine: 'Data Beats Luck Every Time.',
+    });
+    putReq.flush({
+      ok: true,
+      homeBanner: putReq.request.body.homeBanner,
+      updatedAt: '2026-12-29T07:00:00.000Z',
+    });
+
+    const res = await savePromise;
+    expect(res.ok).toBeTrue();
+    expect(service.hasUnsavedChanges()).toBeFalse();
   });
 });

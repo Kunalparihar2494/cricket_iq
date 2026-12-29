@@ -309,6 +309,111 @@
       }
     </section>
 
+    <!-- ── Home Banner & Catchy Line Editor ────────────────────────────── -->
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2>Home Banner &amp; Catchy Line</h2>
+          <p>Choose which match shows in <strong>TODAY'S MATCH</strong> on the home page and update the banner text.</p>
+        </div>
+        <div class="bulk-actions">
+          <button type="button" class="mini-btn mini-btn-muted" (click)="resetBannerToDefault()">
+            Reset Defaults
+          </button>
+          <button
+            type="button"
+            class="mini-btn save-inline-btn"
+            [disabled]="isSavingVisibility()"
+            (click)="saveVisibilityChanges()"
+          >
+            {{ isSavingVisibility() ? 'Saving...' : 'Save Banner' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="banner-editor-grid">
+        <div class="banner-fields">
+          <label class="admin-filter-field">
+            <span class="admin-filter-label">Featured Match (TODAY'S MATCH)</span>
+            <select
+              class="control-input"
+              [ngModel]="bannerDraft().matchId"
+              (ngModelChange)="updateBannerDraft({ matchId: $event })"
+              aria-label="Select featured match for home banner"
+            >
+              <option value="">Auto (First Upcoming Match)</option>
+              @for (match of bannerMatchOptions(); track match.id) {
+                <option [value]="match.id">
+                  {{ match.homeTeam.name }} vs {{ match.awayTeam.name }} — {{ match.league }} ({{ match.status }})
+                </option>
+              }
+            </select>
+          </label>
+
+          <label class="admin-filter-field">
+            <span class="admin-filter-label">Headline</span>
+            <input
+              type="text"
+              maxlength="80"
+              class="control-input"
+              [ngModel]="bannerDraft().headline"
+              (ngModelChange)="updateBannerDraft({ headline: $event })"
+              placeholder="Want to Win Big?"
+              aria-label="Banner headline"
+            />
+          </label>
+
+          <label class="admin-filter-field">
+            <span class="admin-filter-label">Sub-headline</span>
+            <input
+              type="text"
+              maxlength="80"
+              class="control-input"
+              [ngModel]="bannerDraft().subStrong"
+              (ngModelChange)="updateBannerDraft({ subStrong: $event })"
+              placeholder="Protect Your Profit."
+              aria-label="Banner sub-headline"
+            />
+          </label>
+
+          <label class="admin-filter-field">
+            <span class="admin-filter-label">Catchy Highlight Line (Yellow Badge)</span>
+            <input
+              type="text"
+              maxlength="120"
+              class="control-input"
+              [ngModel]="bannerDraft().catchyLine"
+              (ngModelChange)="updateBannerDraft({ catchyLine: $event })"
+              placeholder="Follow Data, Not Emotions."
+              aria-label="Banner catchy highlight line"
+            />
+          </label>
+        </div>
+
+        <div class="banner-preview" aria-label="Live banner preview">
+          <span class="preview-tag">Live Preview</span>
+          <div class="preview-headline">
+            @if (bannerPreviewHeadline().prefix) {
+              {{ bannerPreviewHeadline().prefix }}
+            }
+            <span class="preview-gold">{{ bannerPreviewHeadline().accent }}</span>
+          </div>
+          <div class="preview-sub">
+            <span class="preview-strong">{{ bannerDraft().subStrong || 'Protect Your Profit.' }}</span>
+            <span class="preview-brush">{{ bannerDraft().catchyLine || 'Follow Data, Not Emotions.' }}</span>
+          </div>
+          <div class="preview-match-pill">
+            <span class="preview-today">TODAY'S MATCH</span>
+            @if (bannerPreviewMatch(); as pm) {
+              <span>{{ pm.homeTeam.name }} vs {{ pm.awayTeam.name }}</span>
+            } @else {
+              <span>Sydney Thunder vs Melbourne Renegades (Fallback)</span>
+            }
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ── Visibility DB Save Bar ──────────────────────────────────────── -->
     <div class="visibility-save-bar" [class.has-unsaved]="hasUnsavedChanges()">
       <div class="save-bar-info">

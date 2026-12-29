@@ -1,21 +1,28 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CricketMatch } from '../../core/models/match.model';
+import { AdminContentService } from '../../core/services/admin-content.service';
 import { CashfreePaymentService } from '../../core/services/cashfree-payment.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
 import { ReportAnalyticsService } from '../../core/services/report-analytics.service';
 import { HeaderComponent } from '../../layout/header/header.component';
 import { PaymentModalComponent } from '../../shared/components/payment-modal/payment-modal.component';
+import {
+  filterVisibleMatches,
+  formatShortDateLabel,
+} from '../../shared/utils/match-filters.util';
+import { DashboardComponent } from '../dashboard/dashboard.component';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [RouterLink, HeaderComponent, PaymentModalComponent],
+  imports: [RouterLink, HeaderComponent, PaymentModalComponent, DashboardComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.scss',
 })
 export class HomeComponent implements OnInit {
+  private readonly adminContent = inject(AdminContentService);
   private readonly pdfExport = inject(PdfExportService);
   private readonly cashfree = inject(CashfreePaymentService);
   private readonly analytics = inject(ReportAnalyticsService);
@@ -28,8 +35,12 @@ export class HomeComponent implements OnInit {
   readonly downloadDone = signal(false);
   readonly downloadError = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
+  readonly loadedMatches = signal<CricketMatch[]>([]);
+  readonly failedLogos = signal<Record<string, boolean>>({});
 
-  readonly featuredMatch: CricketMatch = {
+  readonly bannerConfig = this.adminContent.homeBanner;
+
+  readonly fallbackMatch: CricketMatch = {
     id: 'sydney-thunder-vs-melbourne-renegades-bbl16',
     league: 'BBL 16 – Match 14',
     format: 'T20',
@@ -70,6 +81,66 @@ export class HomeComponent implements OnInit {
       { player: 'A. Zampa (Form)', team: 'REN', overs: '4.0', maidens: '0', runs: '26', wickets: '2', economy: '6.50' },
     ],
   };
+
+  readonly headlineParts = computed<{ prefix: string; accent: string }>(() => {
+    const raw = (this.bannerConfig().headline || 'Want to Win Big?').trim();
+    const words = raw.split(/\s+/).filter(Boolean);
+    if (words.length <= 1) {
+      return { prefix: '', accent: raw };
+    }
+    const accentCount = words.length >= 3 ? 2 : 1;
+    return {
+      prefix: words.slice(0, words.length - accentCount).join(' '),
+      accent: words.slice(words.length - accentCount).join(' '),
+    };
+  });
+
+  readonly activeBannerMatch = computed<CricketMatch>(() => {
+    const loaded = this.loadedMatches();
+    const selectedId = this.bannerConfig().matchId?.trim();
+
+    if (selectedId) {
+      const explicit = loaded.find((m) => m.id === selectedId);
+      if (explicit) {
+        return explicit;
+      }
+    }
+
+    const visibleUpcoming = filterVisibleMatches(
+      loaded,
+      this.adminContent.hiddenLeagues(),
+      this.adminContent.hiddenMatchIds(),
+      this.adminContent.allowedLeagues(),
+      this.adminContent.restrictToAllowedLeagues(),
+    ).filter((m) => m.status === 'Upcoming');
+
+    if (visibleUpcoming.length > 0) {
+      return visibleUpcoming[0];
+    }
+
+    return this.fallbackMatch;
+  });
+
+  readonly bannerDateLabel = computed(() => {
+    const match = this.activeBannerMatch();
+    if (match.displayStartTime.includes('·')) {
+      return match.displayStartTime.split('·')[0].trim();
+    }
+    return formatShortDateLabel(match.date);
+  });
+
+  readonly bannerTimeLabel = computed(() => {
+    const match = this.activeBannerMatch();
+    if (match.displayStartTime.includes('·')) {
+      return match.displayStartTime.split('·').slice(1).join('·').trim();
+    }
+    return match.status;
+  });
+
+  readonly bannerVenueLabel = computed(() => {
+    const match = this.activeBannerMatch();
+    return match.venue && match.venue !== 'Venue TBD' ? match.venue : match.format + ' Match';
+  });
 
   readonly highlights = [
     {
@@ -140,8 +211,25 @@ export class HomeComponent implements OnInit {
     }
   }
 
+  onMatchesLoaded(matches: CricketMatch[]): void {
+    this.loadedMatches.set(matches);
+  }
+
+  markLogoFailed(url: string | null | undefined): void {
+    if (!url) return;
+    this.failedLogos.update((map) => ({ ...map, [url]: true }));
+  }
+
+  showLogo(url: string | null | undefined): boolean {
+    return Boolean(url && !this.failedLogos()[url]);
+  }
+
+  hasCustomPdf(matchId: string): boolean {
+    return Boolean(this.adminContent.getPdfMeta(matchId));
+  }
+
   isFeaturedPaid(): boolean {
-    return this.cashfree.isMatchPaid(this.featuredMatch.id);
+    return this.cashfree.isMatchPaid(this.activeBannerMatch().id);
   }
 
   onFeaturedAction(): void {
@@ -149,10 +237,11 @@ export class HomeComponent implements OnInit {
       return;
     }
     this.downloadError.set(null);
-    if (this.isFeaturedPaid()) {
-      void this.downloadFeaturedReport();
+    const match = this.activeBannerMatch();
+    if (this.cashfree.isMatchPaid(match.id)) {
+      void this.downloadReport(match);
     } else {
-      this.paymentMatch.set(this.featuredMatch);
+      this.paymentMatch.set(match);
     }
   }
 
@@ -160,22 +249,26 @@ export class HomeComponent implements OnInit {
     this.paymentMatch.set(null);
   }
 
-  onPaymentSuccess(): void {
+  onPaymentSuccess(match: CricketMatch): void {
     this.paymentMatch.set(null);
-    void this.downloadFeaturedReport();
+    void this.downloadReport(match);
   }
 
   private async handleCashfreeReturn(orderId: string): Promise<void> {
     try {
       const verification = await this.cashfree.verifyOrder(orderId);
       if (verification.paid) {
-        this.cashfree.markMatchPaid(verification.matchId || this.featuredMatch.id, orderId);
+        const targetId = verification.matchId || this.activeBannerMatch().id;
+        this.cashfree.markMatchPaid(targetId, orderId);
+        const match =
+          this.loadedMatches().find((m) => m.id === targetId) ||
+          (this.activeBannerMatch().id === targetId ? this.activeBannerMatch() : this.activeBannerMatch());
         this.analytics.recordPaidOrder(
-          this.featuredMatch,
+          match,
           verification.amount ?? this.reportPriceInr,
           orderId,
         );
-        await this.downloadFeaturedReport();
+        await this.downloadReport(match);
       } else {
         this.downloadError.set(
           `Payment status is ${verification.orderStatus}. Please complete payment to unlock the PDF report.`,
@@ -192,7 +285,7 @@ export class HomeComponent implements OnInit {
     }
   }
 
-  async downloadFeaturedReport(): Promise<void> {
+  async downloadReport(match: CricketMatch): Promise<void> {
     if (this.isDownloading()) {
       return;
     }
@@ -201,11 +294,12 @@ export class HomeComponent implements OnInit {
     this.isDownloading.set(true);
 
     try {
-      await this.pdfExport.downloadMatchPdf(this.featuredMatch);
-      this.analytics.recordDownload(
-        this.featuredMatch,
-        this.cashfree.getPaidOrderId(this.featuredMatch.id),
-      );
+      const paidOrderId = this.cashfree.getPaidOrderId(match.id);
+      const servedCustom = await this.adminContent.downloadCustomPdf(match.id, paidOrderId);
+      if (!servedCustom) {
+        await this.pdfExport.downloadMatchPdf(match);
+      }
+      this.analytics.recordDownload(match, paidOrderId);
       this.downloadDone.set(true);
       setTimeout(() => this.downloadDone.set(false), 2600);
     } catch (error) {
