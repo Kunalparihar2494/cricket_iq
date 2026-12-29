@@ -66,7 +66,7 @@ describe('AdminContentService visibility rules', () => {
     spyOn<any>(service, 'isLocalEnvironment').and.returnValue(false);
 
     const syncPromise = service.syncFromServer(true);
-    const getReq = httpMock.expectOne('/api/settings');
+    const getReq = httpMock.expectOne((req) => req.url.startsWith('/api/settings'));
     expect(getReq.request.method).toBe('GET');
 
     // Admin hides a league while GET /api/settings is still in flight
@@ -83,24 +83,32 @@ describe('AdminContentService visibility rules', () => {
 
     await syncPromise;
 
-    // Newer local toggle MUST remain active and be pushed back to server
+    // Newer local toggle MUST remain active and marked unsaved until Save Changes pushes to DB
     expect(service.cloudEnabled()).toBeTrue();
     expect(service.isLeagueVisible('T20I CRICKET')).toBeFalse();
+    expect(service.hasUnsavedChanges()).toBeTrue();
 
+    const savePromise = service.saveVisibilityToDb();
+    await Promise.resolve();
     const pushReq = httpMock.expectOne('/api/settings');
     expect(pushReq.request.method).toBe('PUT');
     expect(pushReq.request.body).toEqual({
       hiddenLeagues: ['T20I CRICKET'],
       hiddenMatchIds: [],
     });
-    pushReq.flush({ ok: true });
+    pushReq.flush({ ok: true, updatedAt: '2026-12-29T06:20:00.000Z' });
+
+    const saved = await savePromise;
+    expect(saved.ok).toBeTrue();
+    expect(service.hasUnsavedChanges()).toBeFalse();
+    expect(service.lastSavedAt()).toBe('2026-12-29T06:20:00.000Z');
   });
 
   it('returns an honest error when cloud PUT /api/settings fails with 401', async () => {
     spyOn<any>(service, 'isLocalEnvironment').and.returnValue(false);
 
     const syncPromise = service.syncFromServer(true);
-    httpMock.expectOne('/api/settings').flush({
+    httpMock.expectOne((req) => req.url.startsWith('/api/settings')).flush({
       configured: true,
       hiddenLeagues: [],
       hiddenMatchIds: [],
@@ -117,13 +125,14 @@ describe('AdminContentService visibility rules', () => {
     expect(result.ok).toBeFalse();
     expect(result.error).toContain('Admin sign-in required');
     expect(service.lastSyncError()).toContain('Admin sign-in required');
+    expect(service.hasUnsavedChanges()).toBeTrue();
   });
 
   it('serializes rapid visibility toggles so newer state is never overwritten', async () => {
     spyOn<any>(service, 'isLocalEnvironment').and.returnValue(false);
 
     const syncPromise = service.syncFromServer(true);
-    httpMock.expectOne('/api/settings').flush({
+    httpMock.expectOne((req) => req.url.startsWith('/api/settings')).flush({
       configured: true,
       hiddenLeagues: [],
       hiddenMatchIds: [],

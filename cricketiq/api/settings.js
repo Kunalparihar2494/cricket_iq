@@ -17,41 +17,65 @@ function sanitizeStringArray(arr, maxItems = 500) {
   return Array.from(unique);
 }
 
+function sanitizeLeagues(arr, maxItems = 500) {
+  if (!Array.isArray(arr)) return [];
+  const unique = new Set();
+  for (const item of arr) {
+    if (typeof item === 'string' && item.trim()) {
+      unique.add(item.trim().toUpperCase().slice(0, 140));
+      if (unique.size >= maxItems) break;
+    }
+  }
+  return Array.from(unique);
+}
+
 module.exports = async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
 
   if (!getSupabaseConfig()) {
+    if (req.method === 'PUT' || req.method === 'POST') {
+      return res.status(503).json({
+        error:
+          'Supabase is not configured. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel -> Settings -> Environment Variables and redeploy.',
+      });
+    }
     return res.status(200).json({
       configured: false,
       hiddenLeagues: [],
       hiddenMatchIds: [],
       customPdfs: {},
+      updatedAt: null,
     });
   }
 
   if (req.method === 'GET') {
     try {
       const [settingsRes, pdfsRes] = await Promise.all([
-        supabaseRest('app_settings?key=eq.visibility&select=value'),
+        supabaseRest('app_settings?key=eq.visibility&select=value,updated_at'),
         supabaseRest('match_pdfs?select=match_id,file_name,file_size,updated_at'),
       ]);
 
-      const settingsRow =
-        settingsRes.ok && Array.isArray(settingsRes.data) && settingsRes.data[0]
-          ? settingsRes.data[0].value
-          : {};
+      if (!settingsRes.ok) {
+        return res.status(settingsRes.status || 502).json({
+          error: settingsRes.error || 'Could not read app_settings from Supabase.',
+        });
+      }
 
-      const hiddenLeagues = sanitizeStringArray(settingsRow?.hiddenLeagues);
-      const hiddenMatchIds = sanitizeStringArray(settingsRow?.hiddenMatchIds);
+      const row =
+        Array.isArray(settingsRes.data) && settingsRes.data[0] ? settingsRes.data[0] : null;
+      const settingsValue = row && row.value ? row.value : {};
+
+      const hiddenLeagues = sanitizeLeagues(settingsValue.hiddenLeagues);
+      const hiddenMatchIds = sanitizeStringArray(settingsValue.hiddenMatchIds);
 
       const customPdfs = {};
       if (pdfsRes.ok && Array.isArray(pdfsRes.data)) {
-        for (const row of pdfsRes.data) {
-          customPdfs[row.match_id] = {
-            matchId: row.match_id,
-            fileName: row.file_name,
-            fileSize: Number(row.file_size) || 0,
-            updatedAt: row.updated_at,
+        for (const pdfRow of pdfsRes.data) {
+          customPdfs[pdfRow.match_id] = {
+            matchId: pdfRow.match_id,
+            fileName: pdfRow.file_name,
+            fileSize: Number(pdfRow.file_size) || 0,
+            updatedAt: pdfRow.updated_at,
           };
         }
       }
@@ -61,6 +85,7 @@ module.exports = async function handler(req, res) {
         hiddenLeagues,
         hiddenMatchIds,
         customPdfs,
+        updatedAt: row?.updated_at || null,
       });
     } catch (error) {
       console.error('GET /api/settings error:', error);
@@ -68,15 +93,16 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  if (req.method === 'PUT') {
+  if (req.method === 'PUT' || req.method === 'POST') {
     const admin = verifyAdminRequest(req);
     if (!admin) {
-      return res.status(401).json({ error: 'Admin sign-in required.' });
+      return res.status(401).json({ error: 'Admin sign-in expired or required. Please sign in again.' });
     }
 
     const body = await readJsonBody(req);
-    const hiddenLeagues = sanitizeStringArray(body.hiddenLeagues);
+    const hiddenLeagues = sanitizeLeagues(body.hiddenLeagues);
     const hiddenMatchIds = sanitizeStringArray(body.hiddenMatchIds);
+    const now = new Date().toISOString();
 
     const saveRes = await supabaseRest('app_settings?on_conflict=key', {
       method: 'POST',
@@ -86,21 +112,27 @@ module.exports = async function handler(req, res) {
       body: {
         key: 'visibility',
         value: { hiddenLeagues, hiddenMatchIds },
-        updated_at: new Date().toISOString(),
+        updated_at: now,
       },
     });
 
     if (!saveRes.ok) {
-      return res.status(saveRes.status || 502).json({ error: saveRes.error });
+      return res.status(saveRes.status || 502).json({
+        error: saveRes.error || 'Supabase rejected saving visibility settings.',
+      });
     }
+
+    const savedRow = Array.isArray(saveRes.data) && saveRes.data[0] ? saveRes.data[0] : null;
+    const savedValue = savedRow?.value || { hiddenLeagues, hiddenMatchIds };
 
     return res.status(200).json({
       ok: true,
-      hiddenLeagues,
-      hiddenMatchIds,
+      hiddenLeagues: sanitizeLeagues(savedValue.hiddenLeagues),
+      hiddenMatchIds: sanitizeStringArray(savedValue.hiddenMatchIds),
+      updatedAt: savedRow?.updated_at || now,
     });
   }
 
-  res.setHeader('Allow', 'GET, PUT');
+  res.setHeader('Allow', 'GET, PUT, POST');
   return res.status(405).json({ error: 'Method not allowed' });
 };

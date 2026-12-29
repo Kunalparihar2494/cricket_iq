@@ -309,6 +309,34 @@
       }
     </section>
 
+    <!-- ── Visibility DB Save Bar ──────────────────────────────────────── -->
+    <div class="visibility-save-bar" [class.has-unsaved]="hasUnsavedChanges()">
+      <div class="save-bar-info">
+        <span class="save-dot" [class.dot-unsaved]="hasUnsavedChanges()" aria-hidden="true"></span>
+        <span>
+          @if (isSavingVisibility()) {
+            <strong>Saving visibility status to database...</strong>
+          } @else if (hasUnsavedChanges()) {
+            <strong>Unsaved changes</strong> &middot; {{ hiddenLeaguesCount() }} hidden leagues, {{ hiddenMatchesCount() }} hidden matches
+          } @else if (lastSavedAt()) {
+            <strong>Saved to DB</strong> ({{ formatTimestamp(lastSavedAt()!) }}) &middot; {{ hiddenLeaguesCount() }} hidden leagues, {{ hiddenMatchesCount() }} hidden matches
+          } @else {
+            <strong>Visibility status:</strong> {{ hiddenLeaguesCount() }} hidden leagues, {{ hiddenMatchesCount() }} hidden matches
+          }
+        </span>
+      </div>
+
+      <button
+        type="button"
+        class="save-db-btn"
+        [class.save-db-highlight]="hasUnsavedChanges()"
+        [disabled]="isSavingVisibility()"
+        (click)="saveVisibilityChanges()"
+      >
+        {{ isSavingVisibility() ? 'Saving...' : 'Save Changes to DB' }}
+      </button>
+    </div>
+
     <!-- ── League Visibility Controls ──────────────────────────────────── -->
     <section class="panel-card">
       <div class="panel-header">
@@ -319,6 +347,14 @@
         <div class="bulk-actions">
           <button type="button" class="mini-btn" (click)="showAllLeagues()">Show All</button>
           <button type="button" class="mini-btn mini-btn-muted" (click)="hideAllLeagues()">Hide All</button>
+          <button
+            type="button"
+            class="mini-btn save-inline-btn"
+            [disabled]="isSavingVisibility()"
+            (click)="saveVisibilityChanges()"
+          >
+            {{ isSavingVisibility() ? 'Saving...' : 'Save' }}
+          </button>
         </div>
       </div>
 
@@ -356,6 +392,14 @@
           </button>
           <button type="button" class="mini-btn mini-btn-muted" (click)="bulkSetFiltered(false)">
             Hide Filtered
+          </button>
+          <button
+            type="button"
+            class="mini-btn save-inline-btn"
+            [disabled]="isSavingVisibility()"
+            (click)="saveVisibilityChanges()"
+          >
+            {{ isSavingVisibility() ? 'Saving...' : 'Save Changes' }}
           </button>
         </div>
       </div>

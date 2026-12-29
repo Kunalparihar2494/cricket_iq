@@ -299,6 +299,10 @@ export class AdminDashboardComponent implements OnInit {
   );
   readonly uploadedCount = computed(() => Object.keys(this.adminContent.uploadedPdfs()).length);
   readonly cloudEnabled = computed(() => this.adminContent.cloudEnabled() || this.analytics.cloudEnabled());
+  readonly hasUnsavedChanges = this.adminContent.hasUnsavedChanges;
+  readonly isSavingVisibility = this.adminContent.isSavingVisibility;
+  readonly lastSavedAt = this.adminContent.lastSavedAt;
+  readonly hiddenMatchesCount = computed(() => this.adminContent.hiddenMatchIds().length);
   readonly recentOrders = this.analytics.recentOrders;
 
   ngOnInit(): void {
@@ -311,6 +315,26 @@ export class AdminDashboardComponent implements OnInit {
         void this.loadProductionMatches();
       }
     }
+  }
+
+  async saveVisibilityChanges(): Promise<void> {
+    if (this.isSavingVisibility()) {
+      return;
+    }
+    const result = await this.adminContent.saveVisibilityToDb();
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Could not save visibility settings to database.');
+      return;
+    }
+    const hiddenL = this.adminContent.hiddenLeagues().length;
+    const hiddenM = this.adminContent.hiddenMatchIds().length;
+    const timeLabel = result.updatedAt ? ` at ${this.formatTimestamp(result.updatedAt)}` : '';
+    this.setFeedback(
+      'success',
+      this.adminContent.cloudEnabled()
+        ? `Saved to Supabase DB${timeLabel} (${hiddenL} hidden leagues, ${hiddenM} hidden matches).`
+        : `Saved locally (${hiddenL} hidden leagues, ${hiddenM} hidden matches).`,
+    );
   }
 
   private async loadProductionMatches(): Promise<void> {

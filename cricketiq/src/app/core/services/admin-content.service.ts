@@ -20,11 +20,13 @@ interface SettingsResponse {
   hiddenLeagues: string[];
   hiddenMatchIds: string[];
   customPdfs: Record<string, UploadedPdfMeta>;
+  updatedAt?: string | null;
 }
 
 export interface VisibilitySaveResult {
   ok: boolean;
   error?: string;
+  updatedAt?: string | null;
 }
 
 const DB_NAME = 'cricketiq_admin_pdfs';
@@ -46,6 +48,9 @@ export class AdminContentService {
   readonly uploadedPdfs = signal<Record<string, UploadedPdfMeta>>({});
   readonly storageReady = signal(false);
   readonly cloudEnabled = signal(false);
+  readonly hasUnsavedChanges = signal(false);
+  readonly isSavingVisibility = signal(false);
+  readonly lastSavedAt = signal<string | null>(null);
   readonly lastSyncError = signal<string | null>(null);
 
   private dbPromise: Promise<IDBDatabase> | null = null;
@@ -84,13 +89,15 @@ export class AdminContentService {
     const versionAtStart = this.visibilityVersion;
     this.syncPromise = (async () => {
       try {
-        const res = await firstValueFrom(this.http.get<SettingsResponse>('/api/settings'));
+        const res = await firstValueFrom(
+          this.http.get<SettingsResponse>(`/api/settings?t=${Date.now()}`),
+        );
         if (res?.configured) {
           this.cloudEnabled.set(true);
           this.lastSyncError.set(null);
 
-          // Never overwrite toggles the admin changed while this GET request was in flight
-          if (this.visibilityVersion === versionAtStart) {
+          // Never overwrite unsaved toggles the admin changed while this GET request was in flight
+          if (this.visibilityVersion === versionAtStart && !this.hasUnsavedChanges()) {
             const leagues = Array.isArray(res.hiddenLeagues)
               ? res.hiddenLeagues.map((l) => normalizeLeagueName(l)).filter(Boolean)
               : [];
@@ -99,11 +106,12 @@ export class AdminContentService {
               : [];
             this.hiddenLeagues.set(Array.from(new Set(leagues)));
             this.hiddenMatchIds.set(Array.from(new Set(matchIds)));
+            this.lastSavedAt.set(res.updatedAt || null);
             this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
             this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
           } else {
-            // Admin toggled while sync was running: push the newer state up to Supabase
-            void this.persistVisibilityToCloud();
+            // Keep unsaved changes pending so admin clicks Save Changes (or save queue pushes)
+            this.hasUnsavedChanges.set(true);
           }
 
           this.uploadedPdfs.set(res.customPdfs && typeof res.customPdfs === 'object' ? res.customPdfs : {});
@@ -418,8 +426,40 @@ export class AdminContentService {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  private persistVisibilityToCloud(): Promise<VisibilitySaveResult> {
-    if (!this.cloudEnabled()) {
+  /**
+   * Explicitly commits current hidden leagues & hidden matches to Supabase DB
+   * (or confirms local persistence on localhost) and reads back the saved row.
+   */
+  async saveVisibilityToDb(): Promise<VisibilitySaveResult> {
+    if (!isPlatformBrowser(this.platformId)) {
+      return { ok: false, error: 'Cannot save on server.' };
+    }
+
+    this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
+    this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
+
+    if (this.isLocalEnvironment()) {
+      const now = new Date().toISOString();
+      this.hasUnsavedChanges.set(false);
+      this.lastSavedAt.set(now);
+      return { ok: true, updatedAt: now };
+    }
+
+    this.isSavingVisibility.set(true);
+    try {
+      const res = await this.persistVisibilityToCloud(true);
+      if (res.ok) {
+        this.hasUnsavedChanges.set(false);
+        this.lastSavedAt.set(res.updatedAt || new Date().toISOString());
+      }
+      return res;
+    } finally {
+      this.isSavingVisibility.set(false);
+    }
+  }
+
+  private persistVisibilityToCloud(forceCloud = false): Promise<VisibilitySaveResult> {
+    if (!forceCloud && !this.cloudEnabled()) {
       return Promise.resolve({ ok: true });
     }
 
@@ -430,11 +470,20 @@ export class AdminContentService {
 
     const runSave = async (): Promise<VisibilitySaveResult> => {
       try {
-        await firstValueFrom(
-          this.http.put('/api/settings', payload, { withCredentials: true }),
+        const saved = await firstValueFrom(
+          this.http.put<{
+            ok: boolean;
+            hiddenLeagues?: string[];
+            hiddenMatchIds?: string[];
+            updatedAt?: string | null;
+          }>('/api/settings', payload, { withCredentials: true }),
         );
+        this.cloudEnabled.set(true);
         this.lastSyncError.set(null);
-        return { ok: true };
+        if (saved?.updatedAt) {
+          this.lastSavedAt.set(saved.updatedAt);
+        }
+        return { ok: true, updatedAt: saved?.updatedAt || null };
       } catch (err) {
         console.error('Failed to save visibility settings to Supabase:', err);
         const httpErr = err as { error?: { error?: string }; status?: number; message?: string };
@@ -442,7 +491,9 @@ export class AdminContentService {
           httpErr?.error?.error ||
           (httpErr?.status === 401
             ? 'Admin session expired. Please sign in again to save visibility changes.'
-            : 'Could not save visibility changes to Supabase.');
+            : httpErr?.status === 503
+              ? 'Supabase is not configured in Vercel environment variables.'
+              : 'Could not save visibility changes to Supabase.');
         this.lastSyncError.set(message);
         return { ok: false, error: message };
       }
@@ -490,10 +541,19 @@ export class AdminContentService {
     this.visibilityVersion += 1;
     this.hiddenLeagues.set(normalized);
     this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, normalized);
+    this.hasUnsavedChanges.set(true);
     if (!isPlatformBrowser(this.platformId) || !this.cloudEnabled()) {
+      if (this.isLocalEnvironment()) {
+        this.hasUnsavedChanges.set(false);
+      }
       return Promise.resolve({ ok: true });
     }
-    return this.persistVisibilityToCloud();
+    return this.persistVisibilityToCloud().then((res) => {
+      if (res.ok) {
+        this.hasUnsavedChanges.set(false);
+      }
+      return res;
+    });
   }
 
   private loadHiddenMatches(): void {
@@ -523,10 +583,19 @@ export class AdminContentService {
     this.visibilityVersion += 1;
     this.hiddenMatchIds.set(cleaned);
     this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, cleaned);
+    this.hasUnsavedChanges.set(true);
     if (!isPlatformBrowser(this.platformId) || !this.cloudEnabled()) {
+      if (this.isLocalEnvironment()) {
+        this.hasUnsavedChanges.set(false);
+      }
       return Promise.resolve({ ok: true });
     }
-    return this.persistVisibilityToCloud();
+    return this.persistVisibilityToCloud().then((res) => {
+      if (res.ok) {
+        this.hasUnsavedChanges.set(false);
+      }
+      return res;
+    });
   }
 
   private async refreshPdfMetadata(): Promise<void> {
