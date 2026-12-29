@@ -1,12 +1,15 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, inject, isDevMode, OnInit, PLATFORM_ID, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { CricketMatch } from '../../core/models/match.model';
 import { AdminContentService } from '../../core/services/admin-content.service';
+import { CashfreePaymentService } from '../../core/services/cashfree-payment.service';
 import { MatchDataService } from '../../core/services/match-data.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
 import { HeaderComponent } from '../../layout/header/header.component';
+import { PaymentModalComponent } from '../../shared/components/payment-modal/payment-modal.component';
 import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badge.component';
 import {
   extractLeagueOptions,
@@ -17,16 +20,20 @@ import {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [FormsModule, HeaderComponent, TeamBadgeComponent],
+  imports: [FormsModule, HeaderComponent, PaymentModalComponent, TeamBadgeComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
 })
 export class DashboardComponent implements OnInit {
   private readonly matchData = inject(MatchDataService);
   private readonly adminContent = inject(AdminContentService);
+  private readonly cashfree = inject(CashfreePaymentService);
   private readonly pdfExport = inject(PdfExportService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
 
+  readonly reportPriceInr = this.cashfree.reportPriceInr;
   readonly statusOptions = [
     { label: 'All statuses', value: '' },
     { label: 'Finished', value: 'Finished' },
@@ -48,6 +55,7 @@ export class DashboardComponent implements OnInit {
   readonly downloadedId = signal<string | null>(null);
   readonly downloadError = signal<string | null>(null);
   readonly apiNotice = signal<string | null>(null);
+  readonly paymentMatch = signal<CricketMatch | null>(null);
 
   // Exclude leagues or individual matches hidden by admin
   readonly visibleMatches = computed<CricketMatch[]>(() => {
@@ -102,10 +110,18 @@ export class DashboardComponent implements OnInit {
       return;
     }
 
+    const orderId = this.route.snapshot.queryParamMap.get('cf_order_id');
     if (this.isLocalEnvironment()) {
       this.useLocalSample('Local mode — displaying all matches from pasted BigBallSports JSON.');
+      if (orderId) {
+        void this.handleCashfreeReturn(orderId);
+      }
     } else {
-      void this.loadLiveMatches();
+      void this.loadLiveMatches().then(() => {
+        if (orderId) {
+          void this.handleCashfreeReturn(orderId);
+        }
+      });
     }
   }
 
@@ -218,6 +234,64 @@ export class DashboardComponent implements OnInit {
 
   hasCustomPdf(matchId: string): boolean {
     return Boolean(this.adminContent.getPdfMeta(matchId));
+  }
+
+  isMatchPaid(matchId: string): boolean {
+    return this.cashfree.isMatchPaid(matchId);
+  }
+
+  onReportAction(match: CricketMatch): void {
+    if (this.downloadingId() === match.id) {
+      return;
+    }
+    this.downloadError.set(null);
+    if (this.isMatchPaid(match.id)) {
+      void this.downloadPdf(match);
+    } else {
+      this.paymentMatch.set(match);
+    }
+  }
+
+  onPaymentModalClosed(): void {
+    this.paymentMatch.set(null);
+  }
+
+  onPaymentSuccess(match: CricketMatch): void {
+    this.paymentMatch.set(null);
+    this.apiNotice.set(
+      `Payment verified! Downloading report for ${match.homeTeam.name} vs ${match.awayTeam.name}...`,
+    );
+    void this.downloadPdf(match);
+  }
+
+  private async handleCashfreeReturn(orderId: string): Promise<void> {
+    try {
+      const verification = await this.cashfree.verifyOrder(orderId);
+      if (verification.paid && verification.matchId) {
+        this.cashfree.markMatchPaid(verification.matchId);
+        const match = this.matchesSource().find((m) => m.id === verification.matchId);
+        if (match) {
+          this.apiNotice.set(
+            `Payment verified! Downloading report for ${match.homeTeam.name} vs ${match.awayTeam.name}...`,
+          );
+          await this.downloadPdf(match);
+        } else {
+          this.apiNotice.set('Payment verified! Your report is unlocked and ready to download.');
+        }
+      } else {
+        this.downloadError.set(
+          `Payment status is ${verification.orderStatus}. Please complete payment to unlock the PDF report.`,
+        );
+      }
+    } catch {
+      this.downloadError.set('Could not verify your payment return status. Please contact support with your Order ID.');
+    } finally {
+      void this.router.navigate([], {
+        queryParams: { cf_order_id: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
   }
 
   async downloadPdf(match: CricketMatch): Promise<void> {

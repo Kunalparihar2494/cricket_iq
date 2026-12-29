@@ -115,7 +115,7 @@
             class="cta-buy-btn"
             [class.cta-done]="downloadDone()"
             [disabled]="isDownloading()"
-            (click)="downloadFeaturedReport()"
+            (click)="onFeaturedAction()"
           >
             @if (isDownloading()) {
               <svg class="cta-icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
@@ -127,13 +127,20 @@
                 <path d="M20 6 9 17l-5-5" />
               </svg>
               <span>Report Downloaded!</span>
+            } @else if (isFeaturedPaid()) {
+              <svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              <span>Download Paid PDF</span>
             } @else {
               <svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12" />
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 21h14" />
               </svg>
-              <span>Buy &amp; Download PDF – ₹29</span>
+              <span>Buy &amp; Download PDF – &#8377;{{ reportPriceInr }}</span>
             }
           </button>
         </div>
@@ -297,3 +304,10 @@
     </div>
   </footer>
 </div>
+
+<app-payment-modal
+  [match]="paymentMatch()"
+  returnPath="/"
+  (closed)="onPaymentModalClosed()"
+  (paymentSuccess)="onPaymentSuccess()"
+/>

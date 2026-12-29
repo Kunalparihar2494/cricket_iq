@@ -1,22 +1,31 @@
-import { Component, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { isPlatformBrowser } from '@angular/common';
+import { Component, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CricketMatch } from '../../core/models/match.model';
+import { CashfreePaymentService } from '../../core/services/cashfree-payment.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
 import { HeaderComponent } from '../../layout/header/header.component';
+import { PaymentModalComponent } from '../../shared/components/payment-modal/payment-modal.component';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [RouterLink, HeaderComponent],
+  imports: [RouterLink, HeaderComponent, PaymentModalComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.scss',
 })
-export class HomeComponent {
+export class HomeComponent implements OnInit {
   private readonly pdfExport = inject(PdfExportService);
+  private readonly cashfree = inject(CashfreePaymentService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly platformId = inject(PLATFORM_ID);
 
+  readonly reportPriceInr = this.cashfree.reportPriceInr;
   readonly isDownloading = signal(false);
   readonly downloadDone = signal(false);
   readonly downloadError = signal<string | null>(null);
+  readonly paymentMatch = signal<CricketMatch | null>(null);
 
   readonly featuredMatch: CricketMatch = {
     id: 'sydney-thunder-vs-melbourne-renegades-bbl16',
@@ -118,6 +127,63 @@ export class HomeComponent {
     { value: '50K+', label: 'Reports Downloaded', note: 'Across IPL, BBL, ODI & Tests' },
     { value: '< 30s', label: 'Instant PDF Access', note: 'Clean mobile-ready match briefs' },
   ];
+
+  ngOnInit(): void {
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    const orderId = this.route.snapshot.queryParamMap.get('cf_order_id');
+    if (orderId) {
+      void this.handleCashfreeReturn(orderId);
+    }
+  }
+
+  isFeaturedPaid(): boolean {
+    return this.cashfree.isMatchPaid(this.featuredMatch.id);
+  }
+
+  onFeaturedAction(): void {
+    if (this.isDownloading()) {
+      return;
+    }
+    this.downloadError.set(null);
+    if (this.isFeaturedPaid()) {
+      void this.downloadFeaturedReport();
+    } else {
+      this.paymentMatch.set(this.featuredMatch);
+    }
+  }
+
+  onPaymentModalClosed(): void {
+    this.paymentMatch.set(null);
+  }
+
+  onPaymentSuccess(): void {
+    this.paymentMatch.set(null);
+    void this.downloadFeaturedReport();
+  }
+
+  private async handleCashfreeReturn(orderId: string): Promise<void> {
+    try {
+      const verification = await this.cashfree.verifyOrder(orderId);
+      if (verification.paid) {
+        this.cashfree.markMatchPaid(verification.matchId || this.featuredMatch.id);
+        await this.downloadFeaturedReport();
+      } else {
+        this.downloadError.set(
+          `Payment status is ${verification.orderStatus}. Please complete payment to unlock the PDF report.`,
+        );
+      }
+    } catch {
+      this.downloadError.set('Could not verify your payment status. Please try again.');
+    } finally {
+      void this.router.navigate([], {
+        queryParams: { cf_order_id: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
+  }
 
   async downloadFeaturedReport(): Promise<void> {
     if (this.isDownloading()) {

@@ -199,9 +199,10 @@
               <button
                 type="button"
                 class="pdf-btn"
-                [class.pdf-btn-done]="downloadedId() === match.id"
+                [class.pdf-btn-pay]="!isMatchPaid(match.id) && downloadedId() !== match.id"
+                [class.pdf-btn-done]="downloadedId() === match.id || isMatchPaid(match.id)"
                 [disabled]="downloadingId() === match.id"
-                (click)="downloadPdf(match)"
+                (click)="onReportAction(match)"
               >
                 @if (downloadingId() === match.id) {
                   <svg class="btn-icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -213,13 +214,19 @@
                     <path d="M20 6 9 17l-5-5" />
                   </svg>
                   <span>PDF Downloaded</span>
-                } @else {
+                } @else if (isMatchPaid(match.id)) {
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 3v12" />
                     <path d="m7 10 5 5 5-5" />
                     <path d="M5 21h14" />
                   </svg>
-                  <span>{{ hasCustomPdf(match.id) ? 'Download Report PDF' : 'Download PDF' }}</span>
+                  <span>{{ hasCustomPdf(match.id) ? 'Download Paid Report PDF' : 'Download Paid PDF' }}</span>
+                } @else {
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="5" width="20" height="14" rx="2" />
+                    <path d="M2 10h20" />
+                  </svg>
+                  <span>Pay &#8377;{{ reportPriceInr }} &amp; Download PDF</span>
                 }
               </button>
             </div>
@@ -239,3 +246,10 @@
     }
   </div>
 </main>
+
+<app-payment-modal
+  [match]="paymentMatch()"
+  returnPath="/reports"
+  (closed)="onPaymentModalClosed()"
+  (paymentSuccess)="onPaymentSuccess($event)"
+/>

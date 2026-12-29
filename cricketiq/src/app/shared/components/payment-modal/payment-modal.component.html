@@ -1,0 +1,180 @@
+<dialog
+  #paymentDialog
+  class="payment-dialog"
+  aria-labelledby="payment-dialog-title"
+  [attr.closedby]="isBusy ? 'none' : 'any'"
+  (close)="onDialogClose()"
+  (cancel)="onCancel($event)"
+  (pointerdown)="onPointerDown($event)"
+  (pointerup)="onPointerUp($event)"
+>
+  @if (match(); as m) {
+    <div class="dialog-shell">
+      <div class="dialog-header">
+        <div>
+          <p class="dialog-eyebrow">CricketIQ Match Intelligence</p>
+          <h1 id="payment-dialog-title" class="dialog-title">Pay &amp; Download Report</h1>
+        </div>
+        <button
+          type="button"
+          class="close-icon-btn"
+          [disabled]="isBusy"
+          (click)="closeModal()"
+          aria-label="Close payment dialog"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="match-summary">
+        <div class="summary-main">
+          <span class="summary-league">{{ m.league }}</span>
+          <p class="summary-teams">{{ m.homeTeam.name }} vs {{ m.awayTeam.name }}</p>
+          <span class="summary-meta">{{ m.format }} &middot; {{ m.displayStartTime }}</span>
+        </div>
+        <div class="summary-price">
+          <span class="price-label">Total</span>
+          <span class="price-value">&#8377;{{ priceInr }}</span>
+        </div>
+      </div>
+
+      @if (isLocalMode) {
+        <p class="demo-banner" role="status">
+          Local test mode: Cashfree backend runs on Vercel. Clicking pay below unlocks &amp; downloads the PDF directly for testing.
+        </p>
+      }
+
+      @if (errorMessage()) {
+        <p class="dialog-error" role="alert">{{ errorMessage() }}</p>
+      }
+
+      <form class="payment-form" (ngSubmit)="submitPayment()" novalidate>
+        <div class="field-group">
+          <label for="cf-phone" class="field-label">
+            Mobile Number <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <div class="phone-input-wrap">
+            <span class="phone-prefix" aria-hidden="true">+91</span>
+            <input
+              id="cf-phone"
+              name="phone"
+              type="tel"
+              inputmode="numeric"
+              autocomplete="tel-national"
+              placeholder="9876543210"
+              maxlength="13"
+              required
+              autofocus
+              [disabled]="isBusy"
+              [ngModel]="customerPhone()"
+              (ngModelChange)="customerPhone.set($event)"
+              (blur)="onPhoneBlur()"
+              [attr.aria-invalid]="showPhoneError ? 'true' : 'false'"
+              [attr.aria-describedby]="showPhoneError ? 'cf-phone-error' : null"
+              class="field-input phone-input"
+              [class.input-invalid]="showPhoneError"
+            />
+          </div>
+          @if (showPhoneError) {
+            <p id="cf-phone-error" class="field-error">Enter a valid 10-digit Indian mobile number.</p>
+          }
+        </div>
+
+        <div class="field-group">
+          <label for="cf-email" class="field-label">
+            Email for Receipt <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <input
+            id="cf-email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            required
+            [disabled]="isBusy"
+            [ngModel]="customerEmail()"
+            (ngModelChange)="customerEmail.set($event)"
+            (blur)="onEmailBlur()"
+            [attr.aria-invalid]="showEmailError ? 'true' : 'false'"
+            [attr.aria-describedby]="showEmailError ? 'cf-email-error' : null"
+            class="field-input"
+            [class.input-invalid]="showEmailError"
+          />
+          @if (showEmailError) {
+            <p id="cf-email-error" class="field-error">Enter a valid email address.</p>
+          }
+        </div>
+
+        <div class="field-group">
+          <label for="cf-name" class="field-label">
+            Full Name <span class="optional-tag">(Optional)</span>
+          </label>
+          <input
+            id="cf-name"
+            name="name"
+            type="text"
+            autocomplete="name"
+            placeholder="Your name"
+            [disabled]="isBusy"
+            [ngModel]="customerName()"
+            (ngModelChange)="customerName.set($event)"
+            class="field-input"
+          />
+        </div>
+
+        <div class="action-stack">
+          <button type="submit" class="pay-btn" [disabled]="isBusy">
+            @if (stage() === 'creating') {
+              <svg class="btn-icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+              </svg>
+              <span>Starting Cashfree Checkout...</span>
+            } @else if (stage() === 'checkout') {
+              <svg class="btn-icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+              </svg>
+              <span>Complete Payment in Popup...</span>
+            } @else if (stage() === 'verifying') {
+              <svg class="btn-icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+              </svg>
+              <span>Verifying Payment...</span>
+            } @else {
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <path d="M2 10h20" />
+              </svg>
+              <span>
+                {{ isLocalMode ? 'Simulate Test Payment – ₹' + priceInr : 'Pay ₹' + priceInr + ' via Cashfree' }}
+              </span>
+            }
+          </button>
+
+          @if (stage() === 'pending' && pendingOrderId()) {
+            <button
+              type="button"
+              class="verify-btn"
+              [disabled]="isBusy"
+              (click)="recheckPaymentStatus()"
+            >
+              Check Payment Status
+            </button>
+          }
+        </div>
+      </form>
+
+      <div class="trust-footer">
+        <span class="trust-badge">UPI</span>
+        <span class="trust-badge">Cards</span>
+        <span class="trust-badge">NetBanking</span>
+        <span class="trust-divider" aria-hidden="true"></span>
+        <span class="trust-copy">Secured by Cashfree Payments</span>
+      </div>
+
+      <div class="visually-hidden" aria-live="polite">{{ liveAnnouncement() }}</div>
+    </div>
+  }
+</dialog>
