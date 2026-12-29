@@ -14,12 +14,28 @@ function matchQualityScore(match: CricketMatch): number {
   let score = 0;
   if (match.isLive) score += 100;
   if (match.status === 'Finished') score += 80;
+  if (!GENERIC_LEAGUES.has(match.league.toUpperCase())) score += 50;
   if (match.homeTeam.score || match.awayTeam.score) score += 40;
   if (match.hasOdds) score += 15;
-  if (!GENERIC_LEAGUES.has(match.league.toUpperCase())) score += 10;
   if (match.homeTeam.logoUrl) score += 4;
   if (match.awayTeam.logoUrl) score += 4;
   return score;
+}
+
+function mergeDuplicateMetadata(winner: CricketMatch, loser: CricketMatch): CricketMatch {
+  return {
+    ...winner,
+    hasOdds: Boolean(winner.hasOdds || loser.hasOdds),
+    broadcast: winner.broadcast || loser.broadcast,
+    homeTeam: {
+      ...winner.homeTeam,
+      logoUrl: winner.homeTeam.logoUrl || loser.homeTeam.logoUrl,
+    },
+    awayTeam: {
+      ...winner.awayTeam,
+      logoUrl: winner.awayTeam.logoUrl || loser.awayTeam.logoUrl,
+    },
+  };
 }
 
 function fixtureKey(match: CricketMatch): string {
@@ -37,7 +53,8 @@ function fixtureKey(match: CricketMatch): string {
 /**
  * Deduplicates identical fixtures returned across multiple source feeds,
  * keeping the record with the richest data (scores, live/finished status,
- * specific league name, logos, and odds).
+ * specific league name, logos, and odds). Specific league names always win
+ * over generic feeds (T20I/ODI/Test Cricket) so league filters never drop them.
  */
 export function deduplicateMatches(matches: CricketMatch[]): CricketMatch[] {
   const bestByKey = new Map<string, CricketMatch>();
@@ -45,8 +62,12 @@ export function deduplicateMatches(matches: CricketMatch[]): CricketMatch[] {
   for (const match of matches) {
     const key = fixtureKey(match);
     const existing = bestByKey.get(key);
-    if (!existing || matchQualityScore(match) > matchQualityScore(existing)) {
+    if (!existing) {
       bestByKey.set(key, match);
+    } else if (matchQualityScore(match) > matchQualityScore(existing)) {
+      bestByKey.set(key, mergeDuplicateMetadata(match, existing));
+    } else {
+      bestByKey.set(key, mergeDuplicateMetadata(existing, match));
     }
   }
 

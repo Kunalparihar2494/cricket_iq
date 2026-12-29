@@ -1,5 +1,6 @@
 import { CricketMatch } from '../../core/models/match.model';
 import {
+  deduplicateMatches,
   filterMatchesByDateBracket,
   filterVisibleMatches,
   formatBracketLabel,
@@ -127,5 +128,54 @@ describe('match-filters.util rolling date bracket', () => {
 
     const filtered = filterMatchesByDateBracket(matches, bracket);
     expect(filtered.map((m) => m.id)).toEqual(['ist-rollover-in', 'today', 'end-edge']);
+  });
+});
+
+describe('match-filters.util deduplicateMatches', () => {
+  it('keeps Big Bash League over generic T20I Cricket even when T20I has odds and logos', () => {
+    const genericWithOdds: CricketMatch = {
+      ...makeMatch('t20-dup', 'T20I CRICKET', '2026-12-30', '2026-12-30T08:15:00.000Z'),
+      displayStartTime: '30. dec. · 08:15',
+      hasOdds: true,
+      homeTeam: {
+        name: 'Perth Scorchers',
+        shortName: 'PS',
+        badge: 'generic',
+        accentColor: '#3b82f6',
+        logoUrl: 'https://example.com/ps.png',
+      },
+      awayTeam: {
+        name: 'Sydney Thunder',
+        shortName: 'ST',
+        badge: 'generic',
+        accentColor: '#22c55e',
+        logoUrl: 'https://example.com/st.png',
+      },
+    };
+    const bblMatch: CricketMatch = {
+      ...makeMatch('bbl-real', 'BIG BASH LEAGUE', '2026-12-30', '2026-12-30T08:15:00.000Z'),
+      displayStartTime: '30. dec. · 08:15',
+      hasOdds: false,
+      homeTeam: {
+        name: 'Sydney Thunder',
+        shortName: 'ST',
+        badge: 'generic',
+        accentColor: '#22c55e',
+      },
+      awayTeam: {
+        name: 'Perth Scorchers',
+        shortName: 'PS',
+        badge: 'generic',
+        accentColor: '#3b82f6',
+      },
+    };
+
+    const result = deduplicateMatches([genericWithOdds, bblMatch]);
+    expect(result.length).toBe(1);
+    expect(result[0].id).toBe('bbl-real');
+    expect(result[0].league).toBe('BIG BASH LEAGUE');
+    expect(result[0].hasOdds).toBeTrue();
+    expect(result[0].homeTeam.logoUrl).toBe('https://example.com/ps.png');
+    expect(result[0].awayTeam.logoUrl).toBe('https://example.com/st.png');
   });
 });
