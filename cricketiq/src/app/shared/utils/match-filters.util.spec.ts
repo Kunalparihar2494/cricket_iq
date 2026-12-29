@@ -63,4 +63,20 @@ describe('match-filters.util visibility helpers', () => {
     expect(visible.map((m) => m.id)).toEqual(['odi-1']);
     expect(sampleMatches.map((m) => m.id)).toEqual(originalIds);
   });
+
+  it('blocks brand-new upcoming leagues when restrictToAllowedLeagues is enabled', () => {
+    const withNewUpcoming = [
+      ...sampleMatches,
+      makeMatch('sa20-1', 'SA20'),
+      makeMatch('ilt20-1', 'ILT20'),
+    ];
+    const visible = filterVisibleMatches(
+      withNewUpcoming,
+      ['ODI CRICKET', 'T20I CRICKET'],
+      [],
+      ['BIG BASH LEAGUE'],
+      true,
+    );
+    expect(visible.map((m) => m.id)).toEqual(['bbl-1', 'bbl-2']);
+  });
 });

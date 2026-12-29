@@ -18,6 +18,8 @@ interface StoredPdfRecord extends UploadedPdfMeta {
 interface SettingsResponse {
   configured: boolean;
   hiddenLeagues: string[];
+  allowedLeagues?: string[];
+  restrictToAllowedLeagues?: boolean;
   hiddenMatchIds: string[];
   customPdfs: Record<string, UploadedPdfMeta>;
   updatedAt?: string | null;
@@ -33,6 +35,8 @@ const DB_NAME = 'cricketiq_admin_pdfs';
 const DB_VERSION = 1;
 const STORE_NAME = 'pdfs';
 const HIDDEN_LEAGUES_KEY = 'ciq_hidden_leagues';
+const ALLOWED_LEAGUES_KEY = 'ciq_allowed_leagues';
+const RESTRICT_LEAGUES_KEY = 'ciq_restrict_allowed_leagues';
 const HIDDEN_MATCHES_KEY = 'ciq_hidden_matches';
 const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
 
@@ -44,6 +48,8 @@ export class AdminContentService {
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly hiddenLeagues = signal<string[]>([]);
+  readonly allowedLeagues = signal<string[]>([]);
+  readonly restrictToAllowedLeagues = signal<boolean>(false);
   readonly hiddenMatchIds = signal<string[]>([]);
   readonly uploadedPdfs = signal<Record<string, UploadedPdfMeta>>({});
   readonly storageReady = signal(false);
@@ -61,6 +67,7 @@ export class AdminContentService {
   constructor() {
     if (isPlatformBrowser(this.platformId)) {
       this.loadHiddenLeagues();
+      this.loadAllowedLeagues();
       this.loadHiddenMatches();
       void this.refreshPdfMetadata();
     }
@@ -101,13 +108,21 @@ export class AdminContentService {
             const leagues = Array.isArray(res.hiddenLeagues)
               ? res.hiddenLeagues.map((l) => normalizeLeagueName(l)).filter(Boolean)
               : [];
+            const allowed = Array.isArray(res.allowedLeagues)
+              ? res.allowedLeagues.map((l) => normalizeLeagueName(l)).filter(Boolean)
+              : [];
+            const restrict = Boolean(res.restrictToAllowedLeagues);
             const matchIds = Array.isArray(res.hiddenMatchIds)
               ? res.hiddenMatchIds.map((id) => String(id).trim()).filter(Boolean)
               : [];
             this.hiddenLeagues.set(Array.from(new Set(leagues)));
+            this.allowedLeagues.set(Array.from(new Set(allowed)));
+            this.restrictToAllowedLeagues.set(restrict);
             this.hiddenMatchIds.set(Array.from(new Set(matchIds)));
             this.lastSavedAt.set(res.updatedAt || null);
             this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
+            this.mirrorLocalStorage(ALLOWED_LEAGUES_KEY, this.allowedLeagues());
+            this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, restrict ? '1' : '0');
             this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
           } else {
             // Keep unsaved changes pending so admin clicks Save Changes (or save queue pushes)
@@ -133,6 +148,12 @@ export class AdminContentService {
 
   isLeagueVisible(league: string): boolean {
     const normalized = normalizeLeagueName(league);
+    if (this.restrictToAllowedLeagues()) {
+      return (
+        this.allowedLeagues().some((item) => normalizeLeagueName(item) === normalized) &&
+        !this.hiddenLeagues().some((item) => normalizeLeagueName(item) === normalized)
+      );
+    }
     return !this.hiddenLeagues().some((item) => normalizeLeagueName(item) === normalized);
   }
 
@@ -166,18 +187,45 @@ export class AdminContentService {
     return this.saveHiddenMatches(Array.from(current));
   }
 
-  setLeagueVisibility(league: string, visible: boolean): Promise<VisibilitySaveResult> {
+  setLeagueVisibility(
+    league: string,
+    visible: boolean,
+    knownLeagues?: readonly string[],
+  ): Promise<VisibilitySaveResult> {
     const normalized = normalizeLeagueName(league);
-    const current = new Set(this.hiddenLeagues().map((l) => normalizeLeagueName(l)).filter(Boolean));
+    const currentHidden = new Set(
+      this.hiddenLeagues().map((l) => normalizeLeagueName(l)).filter(Boolean),
+    );
     if (visible) {
-      current.delete(normalized);
+      currentHidden.delete(normalized);
     } else if (normalized) {
-      current.add(normalized);
+      currentHidden.add(normalized);
     }
-    return this.saveHiddenLeagues(Array.from(current));
+
+    if (knownLeagues && knownLeagues.length > 0) {
+      const normalizedKnown = Array.from(
+        new Set(knownLeagues.map((l) => normalizeLeagueName(l)).filter(Boolean)),
+      );
+      const nextAllowed = normalizedKnown.filter((l) => !currentHidden.has(l));
+      const restrict = currentHidden.size > 0;
+      this.setAllowedLeaguesState(nextAllowed, restrict);
+    } else if (this.restrictToAllowedLeagues()) {
+      const currentAllowed = new Set(
+        this.allowedLeagues().map((l) => normalizeLeagueName(l)).filter(Boolean),
+      );
+      if (visible && normalized) {
+        currentAllowed.add(normalized);
+      } else {
+        currentAllowed.delete(normalized);
+      }
+      this.setAllowedLeaguesState(Array.from(currentAllowed), true);
+    }
+
+    return this.saveHiddenLeagues(Array.from(currentHidden));
   }
 
   showAllLeagues(): Promise<VisibilitySaveResult> {
+    this.setAllowedLeaguesState([], false);
     return this.saveHiddenLeagues([]);
   }
 
@@ -185,6 +233,7 @@ export class AdminContentService {
     const normalized = Array.from(
       new Set(leagues.map((l) => normalizeLeagueName(l)).filter(Boolean)),
     );
+    this.setAllowedLeaguesState([], true);
     return this.saveHiddenLeagues(normalized);
   }
 
@@ -430,12 +479,23 @@ export class AdminContentService {
    * Explicitly commits current hidden leagues & hidden matches to Supabase DB
    * (or confirms local persistence on localhost) and reads back the saved row.
    */
-  async saveVisibilityToDb(): Promise<VisibilitySaveResult> {
+  async saveVisibilityToDb(knownLeagues?: readonly string[]): Promise<VisibilitySaveResult> {
     if (!isPlatformBrowser(this.platformId)) {
       return { ok: false, error: 'Cannot save on server.' };
     }
 
+    if (knownLeagues && knownLeagues.length > 0 && this.hiddenLeagues().length > 0) {
+      const normalizedKnown = Array.from(
+        new Set(knownLeagues.map((l) => normalizeLeagueName(l)).filter(Boolean)),
+      );
+      const hiddenSet = new Set(this.hiddenLeagues().map((l) => normalizeLeagueName(l)));
+      const checked = normalizedKnown.filter((l) => !hiddenSet.has(l));
+      this.setAllowedLeaguesState(checked, true);
+    }
+
     this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
+    this.mirrorLocalStorage(ALLOWED_LEAGUES_KEY, this.allowedLeagues());
+    this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, this.restrictToAllowedLeagues() ? '1' : '0');
     this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
 
     if (this.isLocalEnvironment()) {
@@ -465,6 +525,8 @@ export class AdminContentService {
 
     const payload = {
       hiddenLeagues: [...this.hiddenLeagues()],
+      allowedLeagues: [...this.allowedLeagues()],
+      restrictToAllowedLeagues: this.restrictToAllowedLeagues(),
       hiddenMatchIds: [...this.hiddenMatchIds()],
     };
 
@@ -474,6 +536,8 @@ export class AdminContentService {
           this.http.put<{
             ok: boolean;
             hiddenLeagues?: string[];
+            allowedLeagues?: string[];
+            restrictToAllowedLeagues?: boolean;
             hiddenMatchIds?: string[];
             updatedAt?: string | null;
           }>('/api/settings', payload, { withCredentials: true }),
@@ -501,6 +565,50 @@ export class AdminContentService {
 
     this.saveQueue = this.saveQueue.then(runSave, runSave);
     return this.saveQueue;
+  }
+
+  private setAllowedLeaguesState(leagues: string[], restrict: boolean): void {
+    const normalized = Array.from(
+      new Set(leagues.map((l) => normalizeLeagueName(l)).filter(Boolean)),
+    );
+    this.allowedLeagues.set(normalized);
+    this.restrictToAllowedLeagues.set(restrict);
+    this.mirrorLocalStorage(ALLOWED_LEAGUES_KEY, normalized);
+    this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, restrict ? '1' : '0');
+  }
+
+  private loadAllowedLeagues(): void {
+    try {
+      const restrictRaw = localStorage.getItem(RESTRICT_LEAGUES_KEY);
+      this.restrictToAllowedLeagues.set(restrictRaw === '1');
+      const raw = localStorage.getItem(ALLOWED_LEAGUES_KEY);
+      if (!raw) {
+        this.allowedLeagues.set([]);
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const normalized = parsed
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => normalizeLeagueName(item))
+          .filter(Boolean);
+        this.allowedLeagues.set(Array.from(new Set(normalized)));
+      }
+    } catch {
+      this.allowedLeagues.set([]);
+      this.restrictToAllowedLeagues.set(false);
+    }
+  }
+
+  private mirrorRawLocalStorage(key: string, value: string): void {
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      console.error(`Failed to persist ${key}:`, error);
+    }
   }
 
   private mirrorLocalStorage(key: string, values: string[]): void {

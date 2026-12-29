@@ -91,14 +91,17 @@ export class AdminDashboardComponent implements OnInit {
   readonly topMatches = computed(() => this.analyticsList().slice(0, 8));
 
   readonly totalDownloads = computed(() =>
+    this.analytics.dbTotals()?.totalDownloads ??
     this.analyticsList().reduce((sum, item) => sum + item.downloads, 0),
   );
 
   readonly totalPaidOrders = computed(() =>
+    this.analytics.dbTotals()?.totalPaidOrders ??
     this.analyticsList().reduce((sum, item) => sum + item.paidOrders, 0),
   );
 
   readonly actualRevenueInr = computed(() =>
+    this.analytics.dbTotals()?.totalRevenueInr ??
     Math.round(this.analyticsList().reduce((sum, item) => sum + item.revenueInr, 0) * 100) / 100,
   );
 
@@ -177,12 +180,21 @@ export class AdminDashboardComponent implements OnInit {
     const hidden = new Set(
       this.adminContent.hiddenLeagues().map((league) => normalizeLeagueName(league)),
     );
+    const allowed = new Set(
+      this.adminContent.allowedLeagues().map((league) => normalizeLeagueName(league)),
+    );
+    const restrict = this.adminContent.restrictToAllowedLeagues();
     return Array.from(counts.entries())
-      .map(([name, count]) => ({
-        name,
-        count,
-        visible: !hidden.has(normalizeLeagueName(name)),
-      }))
+      .map(([name, count]) => {
+        const normalized = normalizeLeagueName(name);
+        return {
+          name,
+          count,
+          visible: restrict
+            ? allowed.has(normalized) && !hidden.has(normalized)
+            : !hidden.has(normalized),
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
   });
 
@@ -197,6 +209,10 @@ export class AdminDashboardComponent implements OnInit {
     const hiddenLeagues = new Set(
       this.adminContent.hiddenLeagues().map((l) => normalizeLeagueName(l)),
     );
+    const allowedLeagues = new Set(
+      this.adminContent.allowedLeagues().map((l) => normalizeLeagueName(l)),
+    );
+    const restrict = this.adminContent.restrictToAllowedLeagues();
     const hiddenMatches = new Set(
       this.adminContent.hiddenMatchIds().map((id) => String(id).trim()),
     );
@@ -211,9 +227,12 @@ export class AdminDashboardComponent implements OnInit {
         return false;
       }
 
+      const normalizedLeague = normalizeLeagueName(match.league);
+      const leagueAllowed = restrict
+        ? allowedLeagues.has(normalizedLeague) && !hiddenLeagues.has(normalizedLeague)
+        : !hiddenLeagues.has(normalizedLeague);
       const effectivelyVisible =
-        !hiddenLeagues.has(normalizeLeagueName(match.league)) &&
-        !hiddenMatches.has(String(match.id).trim());
+        leagueAllowed && !hiddenMatches.has(String(match.id).trim());
       if (vis === 'visible' && !effectivelyVisible) {
         return false;
       }
@@ -292,6 +311,8 @@ export class AdminDashboardComponent implements OnInit {
         this.matches(),
         this.adminContent.hiddenLeagues(),
         this.adminContent.hiddenMatchIds(),
+        this.adminContent.allowedLeagues(),
+        this.adminContent.restrictToAllowedLeagues(),
       ).length,
   );
   readonly hiddenLeaguesCount = computed(
@@ -321,19 +342,23 @@ export class AdminDashboardComponent implements OnInit {
     if (this.isSavingVisibility()) {
       return;
     }
-    const result = await this.adminContent.saveVisibilityToDb();
+    const result = await this.adminContent.saveVisibilityToDb(this.leagueOptions());
     if (!result.ok) {
       this.setFeedback('error', result.error || 'Could not save visibility settings to database.');
       return;
     }
+    const allowedCount = this.adminContent.allowedLeagues().length;
     const hiddenL = this.adminContent.hiddenLeagues().length;
     const hiddenM = this.adminContent.hiddenMatchIds().length;
     const timeLabel = result.updatedAt ? ` at ${this.formatTimestamp(result.updatedAt)}` : '';
+    const scopeLabel = this.adminContent.restrictToAllowedLeagues()
+      ? `only ${allowedCount} selected ${allowedCount === 1 ? 'league' : 'leagues'} allowed`
+      : `${hiddenL} hidden leagues`;
     this.setFeedback(
       'success',
       this.adminContent.cloudEnabled()
-        ? `Saved to Supabase DB${timeLabel} (${hiddenL} hidden leagues, ${hiddenM} hidden matches).`
-        : `Saved locally (${hiddenL} hidden leagues, ${hiddenM} hidden matches).`,
+        ? `Saved to Supabase DB${timeLabel} (${scopeLabel}, ${hiddenM} hidden matches).`
+        : `Saved locally (${scopeLabel}, ${hiddenM} hidden matches).`,
     );
   }
 
@@ -497,7 +522,11 @@ export class AdminDashboardComponent implements OnInit {
 
   async toggleLeague(league: string): Promise<void> {
     const nextVisible = !this.adminContent.isLeagueVisible(league);
-    const result = await this.adminContent.setLeagueVisibility(league, nextVisible);
+    const result = await this.adminContent.setLeagueVisibility(
+      league,
+      nextVisible,
+      this.leagueOptions(),
+    );
     if (!result.ok) {
       this.setFeedback('error', result.error || 'Failed to save league visibility.');
       return;

@@ -42,6 +42,8 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       configured: false,
       hiddenLeagues: [],
+      allowedLeagues: [],
+      restrictToAllowedLeagues: false,
       hiddenMatchIds: [],
       customPdfs: {},
       updatedAt: null,
@@ -66,6 +68,8 @@ module.exports = async function handler(req, res) {
       const settingsValue = row && row.value ? row.value : {};
 
       const hiddenLeagues = sanitizeLeagues(settingsValue.hiddenLeagues);
+      const allowedLeagues = sanitizeLeagues(settingsValue.allowedLeagues);
+      const restrictToAllowedLeagues = Boolean(settingsValue.restrictToAllowedLeagues);
       const hiddenMatchIds = sanitizeStringArray(settingsValue.hiddenMatchIds);
 
       const customPdfs = {};
@@ -83,6 +87,8 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({
         configured: true,
         hiddenLeagues,
+        allowedLeagues,
+        restrictToAllowedLeagues,
         hiddenMatchIds,
         customPdfs,
         updatedAt: row?.updated_at || null,
@@ -101,6 +107,8 @@ module.exports = async function handler(req, res) {
 
     const body = await readJsonBody(req);
     const hiddenLeagues = sanitizeLeagues(body.hiddenLeagues);
+    const allowedLeagues = sanitizeLeagues(body.allowedLeagues);
+    const restrictToAllowedLeagues = Boolean(body.restrictToAllowedLeagues);
     const hiddenMatchIds = sanitizeStringArray(body.hiddenMatchIds);
     const now = new Date().toISOString();
 
@@ -111,7 +119,12 @@ module.exports = async function handler(req, res) {
       },
       body: {
         key: 'visibility',
-        value: { hiddenLeagues, hiddenMatchIds },
+        value: {
+          hiddenLeagues,
+          allowedLeagues,
+          restrictToAllowedLeagues,
+          hiddenMatchIds,
+        },
         updated_at: now,
       },
     });
@@ -123,11 +136,18 @@ module.exports = async function handler(req, res) {
     }
 
     const savedRow = Array.isArray(saveRes.data) && saveRes.data[0] ? saveRes.data[0] : null;
-    const savedValue = savedRow?.value || { hiddenLeagues, hiddenMatchIds };
+    const savedValue = savedRow?.value || {
+      hiddenLeagues,
+      allowedLeagues,
+      restrictToAllowedLeagues,
+      hiddenMatchIds,
+    };
 
     return res.status(200).json({
       ok: true,
       hiddenLeagues: sanitizeLeagues(savedValue.hiddenLeagues),
+      allowedLeagues: sanitizeLeagues(savedValue.allowedLeagues),
+      restrictToAllowedLeagues: Boolean(savedValue.restrictToAllowedLeagues),
       hiddenMatchIds: sanitizeStringArray(savedValue.hiddenMatchIds),
       updatedAt: savedRow?.updated_at || now,
     });

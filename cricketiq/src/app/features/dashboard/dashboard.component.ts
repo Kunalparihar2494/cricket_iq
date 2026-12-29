@@ -60,12 +60,14 @@ export class DashboardComponent implements OnInit {
   readonly apiNotice = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
 
-  // Exclude leagues or individual matches hidden by admin
+  // Exclude leagues or individual matches hidden by admin (strict allow-list prevents new upcoming leagues from leaking)
   readonly visibleMatches = computed<CricketMatch[]>(() =>
     filterVisibleMatches(
       this.matchesSource(),
       this.adminContent.hiddenLeagues(),
       this.adminContent.hiddenMatchIds(),
+      this.adminContent.allowedLeagues(),
+      this.adminContent.restrictToAllowedLeagues(),
     ),
   );
 

@@ -94,6 +94,8 @@ describe('AdminContentService visibility rules', () => {
     expect(pushReq.request.method).toBe('PUT');
     expect(pushReq.request.body).toEqual({
       hiddenLeagues: ['T20I CRICKET'],
+      allowedLeagues: [],
+      restrictToAllowedLeagues: false,
       hiddenMatchIds: [],
     });
     pushReq.flush({ ok: true, updatedAt: '2026-12-29T06:20:00.000Z' });
@@ -148,6 +150,8 @@ describe('AdminContentService visibility rules', () => {
     expect(req1.request.method).toBe('PUT');
     expect(req1.request.body).toEqual({
       hiddenLeagues: ['BIG BASH LEAGUE'],
+      allowedLeagues: [],
+      restrictToAllowedLeagues: false,
       hiddenMatchIds: [],
     });
     req1.flush({ ok: true });
@@ -159,6 +163,8 @@ describe('AdminContentService visibility rules', () => {
     expect(req2.request.method).toBe('PUT');
     expect(req2.request.body).toEqual({
       hiddenLeagues: ['BIG BASH LEAGUE'],
+      allowedLeagues: [],
+      restrictToAllowedLeagues: false,
       hiddenMatchIds: ['match-99'],
     });
     req2.flush({ ok: true });
@@ -167,5 +173,18 @@ describe('AdminContentService visibility rules', () => {
     expect(finalResult.ok).toBeTrue();
     expect(service.isLeagueVisible('BIG BASH LEAGUE')).toBeFalse();
     expect(service.isMatchVisible('match-99')).toBeFalse();
+  });
+
+  it('restricts visibility strictly to checked leagues when knownLeagues is supplied', async () => {
+    await service.setLeagueVisibility('ODI CRICKET', false, [
+      'BIG BASH LEAGUE',
+      'ODI CRICKET',
+    ]);
+    expect(service.restrictToAllowedLeagues()).toBeTrue();
+    expect(service.allowedLeagues()).toEqual(['BIG BASH LEAGUE']);
+    expect(service.isLeagueVisible('BIG BASH LEAGUE')).toBeTrue();
+    expect(service.isLeagueVisible('ODI CRICKET')).toBeFalse();
+    // Brand-new future league returned by status=scheduled must be blocked automatically
+    expect(service.isLeagueVisible('SA20')).toBeFalse();
   });
 });

@@ -103,4 +103,21 @@ describe('DashboardComponent hidden leagues and matches filtering', () => {
     await adminContent.setLeagueVisibility('ODI CRICKET', true);
     expect(component.filteredMatches().map((m) => m.id)).toContain('odi-1');
   });
+
+  it('keeps only Big Bash League visible when switching status to Upcoming loads new leagues', async () => {
+    const knownLeagues = ['BIG BASH LEAGUE', 'ODI CRICKET', 'T20I CRICKET'];
+    await adminContent.setLeagueVisibility('ODI CRICKET', false, knownLeagues);
+    await adminContent.setLeagueVisibility('T20I CRICKET', false, knownLeagues);
+
+    // Simulate status=scheduled returning brand-new leagues that were not in the admin list
+    component.selectedStatus.set('Upcoming');
+    component.matchesSource.set([
+      ...mockMatches,
+      buildMatch('sa20-1', 'SA20', 'MI Cape Town', 'Paarl Royals'),
+      buildMatch('ilt20-1', 'ILT20', 'Gulf Giants', 'Vipers'),
+    ]);
+
+    expect(component.visibleMatches().map((m) => m.id)).toEqual(['bbl-1', 'bbl-2']);
+    expect(component.filteredMatches().map((m) => m.id)).toEqual(['bbl-1', 'bbl-2']);
+  });
 });

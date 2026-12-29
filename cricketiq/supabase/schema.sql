@@ -72,3 +72,60 @@ on conflict (id) do update
 set public = false,
     file_size_limit = 15728640,
     allowed_mime_types = array['application/pdf'];
+
+-- 6. Live SQL summary views (view revenue & PDF download counts directly in Supabase Table Editor)
+create or replace view public.match_analytics_summary
+with (security_invoker = true) as
+with order_totals as (
+  select
+    match_id,
+    max(match_title) as match_title,
+    max(league) as league,
+    max(format) as format,
+    count(*)::bigint as paid_orders,
+    coalesce(sum(amount_inr), 0)::numeric(12, 2) as revenue_inr,
+    max(coalesce(paid_at, created_at)) as last_order_at
+  from public.report_orders
+  where status = 'PAID'
+  group by match_id
+),
+download_totals as (
+  select
+    match_id,
+    max(match_title) as match_title,
+    max(league) as league,
+    max(format) as format,
+    count(*)::bigint as downloads,
+    max(created_at) as last_download_at
+  from public.report_downloads
+  group by match_id
+)
+select
+  coalesce(o.match_id, d.match_id) as match_id,
+  coalesce(o.match_title, d.match_title) as match_title,
+  coalesce(o.league, d.league) as league,
+  coalesce(o.format, d.format) as format,
+  coalesce(d.downloads, 0)::bigint as downloads,
+  coalesce(o.paid_orders, 0)::bigint as paid_orders,
+  coalesce(o.revenue_inr, 0)::numeric(12, 2) as revenue_inr,
+  greatest(o.last_order_at, d.last_download_at) as last_activity_at
+from order_totals o
+full outer join download_totals d on d.match_id = o.match_id
+order by downloads desc, revenue_inr desc;
+
+create or replace view public.overall_revenue_summary
+with (security_invoker = true) as
+select
+  (select count(*)::bigint from public.report_downloads) as total_downloads,
+  (select count(*)::bigint from public.report_orders where status = 'PAID') as total_paid_orders,
+  (select coalesce(sum(amount_inr), 0)::numeric(12, 2) from public.report_orders where status = 'PAID') as total_revenue_inr,
+  (select coalesce(sum(amount_inr), 0)::numeric(12, 2) from public.report_orders where status = 'PAID' and coalesce(paid_at, created_at) >= date_trunc('day', now())) as today_revenue_inr;
+
+-- 7. Explicit server-only table & view grants (keeps anon/public browsers locked out)
+grant usage on schema public to service_role;
+grant all on table public.app_settings to service_role;
+grant all on table public.match_pdfs to service_role;
+grant all on table public.report_orders to service_role;
+grant all on table public.report_downloads to service_role;
+grant select on public.match_analytics_summary to service_role;
+grant select on public.overall_revenue_summary to service_role;

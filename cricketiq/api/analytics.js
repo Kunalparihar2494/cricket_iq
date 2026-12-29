@@ -62,14 +62,28 @@ module.exports = async function handler(req, res) {
     }
 
     try {
-      const [ordersRes, downloadsRes] = await Promise.all([
+      const [ordersRes, downloadsRes, summaryRes] = await Promise.all([
         supabaseRest(
-          'report_orders?status=eq.PAID&select=order_id,match_id,match_title,league,format,amount_inr,customer_name,customer_email,customer_phone,paid_at,created_at&order=paid_at.desc.nullslast,created_at.desc&limit=500',
+          'report_orders?status=eq.PAID&select=order_id,match_id,match_title,league,format,amount_inr,customer_name,customer_email,customer_phone,paid_at,created_at&order=paid_at.desc.nullslast,created_at.desc&limit=1000',
         ),
         supabaseRest(
-          'report_downloads?select=match_id,match_title,league,format,created_at&order=created_at.desc&limit=2000',
+          'report_downloads?select=match_id,match_title,league,format,created_at&order=created_at.desc&limit=5000',
         ),
+        supabaseRest('overall_revenue_summary?select=*&limit=1'),
       ]);
+
+      if (!ordersRes.ok) {
+        return res.status(ordersRes.status || 502).json({
+          configured: true,
+          error: ordersRes.error || 'Could not read paid orders from Supabase.',
+        });
+      }
+      if (!downloadsRes.ok) {
+        return res.status(downloadsRes.status || 502).json({
+          configured: true,
+          error: downloadsRes.error || 'Could not read downloads from Supabase.',
+        });
+      }
 
       const statsByMatch = {};
       const ensure = (row) => {
@@ -89,7 +103,7 @@ module.exports = async function handler(req, res) {
         return statsByMatch[id];
       };
 
-      const paidOrders = ordersRes.ok && Array.isArray(ordersRes.data) ? ordersRes.data : [];
+      const paidOrders = Array.isArray(ordersRes.data) ? ordersRes.data : [];
       for (const order of paidOrders) {
         const item = ensure(order);
         item.paidOrders += 1;
@@ -100,7 +114,7 @@ module.exports = async function handler(req, res) {
         }
       }
 
-      const downloads = downloadsRes.ok && Array.isArray(downloadsRes.data) ? downloadsRes.data : [];
+      const downloads = Array.isArray(downloadsRes.data) ? downloadsRes.data : [];
       for (const dl of downloads) {
         const item = ensure(dl);
         item.downloads += 1;
@@ -108,6 +122,20 @@ module.exports = async function handler(req, res) {
           item.lastActivityAt = dl.created_at;
         }
       }
+
+      const summaryRow =
+        summaryRes.ok && Array.isArray(summaryRes.data) && summaryRes.data[0]
+          ? summaryRes.data[0]
+          : null;
+
+      const totals = {
+        totalDownloads: summaryRow ? Number(summaryRow.total_downloads) || 0 : downloads.length,
+        totalPaidOrders: summaryRow ? Number(summaryRow.total_paid_orders) || 0 : paidOrders.length,
+        totalRevenueInr: summaryRow
+          ? Number(summaryRow.total_revenue_inr) || 0
+          : Math.round(paidOrders.reduce((sum, o) => sum + (Number(o.amount_inr) || 0), 0) * 100) / 100,
+        todayRevenueInr: summaryRow ? Number(summaryRow.today_revenue_inr) || 0 : 0,
+      };
 
       const recentOrders = paidOrders.slice(0, 25).map((order) => ({
         orderId: order.order_id,
@@ -125,6 +153,7 @@ module.exports = async function handler(req, res) {
         configured: true,
         statsByMatch,
         recentOrders,
+        totals,
       });
     } catch (error) {
       console.error('GET /api/analytics error:', error);

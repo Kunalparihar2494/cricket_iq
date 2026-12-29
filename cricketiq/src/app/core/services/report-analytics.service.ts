@@ -27,10 +27,19 @@ export interface RecentPaidOrder {
   paidAt: string;
 }
 
+export interface AnalyticsTotals {
+  totalDownloads: number;
+  totalPaidOrders: number;
+  totalRevenueInr: number;
+  todayRevenueInr: number;
+}
+
 interface AnalyticsApiResponse {
   configured: boolean;
   statsByMatch: Record<string, MatchReportStats>;
   recentOrders: RecentPaidOrder[];
+  totals?: AnalyticsTotals;
+  error?: string;
 }
 
 interface AnalyticsSnapshot {
@@ -53,6 +62,8 @@ export class ReportAnalyticsService {
 
   readonly statsByMatch = signal<Record<string, MatchReportStats>>({});
   readonly recentOrders = signal<RecentPaidOrder[]>([]);
+  readonly dbTotals = signal<AnalyticsTotals | null>(null);
+  readonly lastError = signal<string | null>(null);
   readonly cloudEnabled = signal(false);
   readonly calculatorPriceInr = signal<number>(DEFAULT_PRICE_INR);
   readonly gatewayFeePercent = signal<number>(DEFAULT_FEE_PERCENT);
@@ -86,26 +97,37 @@ export class ReportAnalyticsService {
     }
     if (this.isLocalEnvironment()) {
       this.cloudEnabled.set(false);
+      this.dbTotals.set(null);
+      this.lastError.set(null);
       this.loadLocal();
       return;
     }
 
     try {
       const res = await firstValueFrom(
-        this.http.get<AnalyticsApiResponse>('/api/analytics', { withCredentials: true }),
+        this.http.get<AnalyticsApiResponse>(`/api/analytics?t=${Date.now()}`, {
+          withCredentials: true,
+        }),
       );
       if (res?.configured) {
         this.cloudEnabled.set(true);
+        this.lastError.set(null);
         this.statsByMatch.set(res.statsByMatch && typeof res.statsByMatch === 'object' ? res.statsByMatch : {});
         this.recentOrders.set(Array.isArray(res.recentOrders) ? res.recentOrders : []);
+        this.dbTotals.set(res.totals ?? null);
       } else {
         this.cloudEnabled.set(false);
+        this.dbTotals.set(null);
         this.loadLocal();
       }
     } catch (error) {
       console.error('Failed to load cloud analytics:', error);
+      const httpErr = error as { error?: { error?: string }; status?: number };
+      this.lastError.set(
+        httpErr?.error?.error || 'Could not load downloads & revenue from Supabase.',
+      );
       this.cloudEnabled.set(false);
-      this.loadLocal();
+      this.dbTotals.set(null);
     }
   }
 

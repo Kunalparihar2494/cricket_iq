@@ -157,17 +157,30 @@ export function filterVisibleMatches(
   matches: CricketMatch[],
   hiddenLeagues: readonly string[],
   hiddenMatchIds: readonly string[],
+  allowedLeagues?: readonly string[],
+  restrictToAllowedLeagues = false,
 ): CricketMatch[] {
   const hiddenLeagueSet = new Set(
     hiddenLeagues.map((league) => normalizeLeagueName(league)).filter(Boolean),
+  );
+  const allowedLeagueSet = new Set(
+    (allowedLeagues ?? []).map((league) => normalizeLeagueName(league)).filter(Boolean),
   );
   const hiddenMatchSet = new Set(
     hiddenMatchIds.map((id) => String(id ?? '').trim()).filter(Boolean),
   );
 
-  return matches.filter(
-    (match) =>
-      !hiddenLeagueSet.has(normalizeLeagueName(match.league)) &&
-      !hiddenMatchSet.has(String(match.id ?? '').trim()),
-  );
+  return matches.filter((match) => {
+    const normalizedLeague = normalizeLeagueName(match.league);
+    if (restrictToAllowedLeagues && !allowedLeagueSet.has(normalizedLeague)) {
+      return false;
+    }
+    if (hiddenLeagueSet.has(normalizedLeague)) {
+      return false;
+    }
+    if (hiddenMatchSet.has(String(match.id ?? '').trim())) {
+      return false;
+    }
+    return true;
+  });
 }
