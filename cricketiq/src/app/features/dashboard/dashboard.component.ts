@@ -142,7 +142,6 @@ export class DashboardComponent implements OnInit {
         firstValueFrom(
           this.matchData.fetchLiveMatches({
             limit: 100,
-            status: 'scheduled',
           }),
         ),
       ]);

@@ -100,6 +100,7 @@ module.exports = async function handler(req, res) {
     const rawLimit = Number(getQueryParam(req.query, 'limit'));
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
 
+    const shouldApplyBracket = !date && rawBracket !== '0';
     url.searchParams.set('limit', String(limit));
     if (league) {
       url.searchParams.set('league', league);
@@ -107,7 +108,11 @@ module.exports = async function handler(req, res) {
     if (date) {
       url.searchParams.set('date', date);
     }
-    if (rawStatus && VALID_STATUSES.has(rawStatus)) {
+    // BigBallSports returns stale/historical rows when ?status=scheduled is sent
+    // without a ?date=. Fetch the upcoming stored feed instead and filter status locally.
+    const shouldForwardStatus =
+      rawStatus && VALID_STATUSES.has(rawStatus) && (!shouldApplyBracket || rawStatus !== 'scheduled');
+    if (shouldForwardStatus) {
       url.searchParams.set('status', rawStatus);
     }
 
@@ -134,13 +139,18 @@ module.exports = async function handler(req, res) {
       return res.status(upstream.status).json(body);
     }
 
-    const shouldApplyBracket = !date && rawBracket !== '0';
     if (shouldApplyBracket) {
       const rolling = getRollingDateBracket();
       const from = rawFrom && ISO_DATE_RE.test(rawFrom) ? rawFrom : rolling.from;
       const to = rawTo && ISO_DATE_RE.test(rawTo) ? rawTo : rolling.to;
       const { items, baseMeta } = extractMatchesArray(body);
-      const filtered = filterByDateRange(items, from, to);
+      let filtered = filterByDateRange(items, from, to);
+
+      if (rawStatus && VALID_STATUSES.has(rawStatus) && !shouldForwardStatus) {
+        filtered = filtered.filter(
+          (item) => String(item && item.status ? item.status : '').trim().toLowerCase() === rawStatus,
+        );
+      }
 
       res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
       return res.status(200).json({
