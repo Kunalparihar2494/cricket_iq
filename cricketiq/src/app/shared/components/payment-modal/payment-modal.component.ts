@@ -13,6 +13,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { CricketMatch } from '../../../core/models/match.model';
 import { CashfreePaymentService } from '../../../core/services/cashfree-payment.service';
+import { ReportAnalyticsService } from '../../../core/services/report-analytics.service';
 
 @Component({
   selector: 'app-payment-modal',
@@ -23,6 +24,7 @@ import { CashfreePaymentService } from '../../../core/services/cashfree-payment.
 })
 export class PaymentModalComponent {
   private readonly cashfree = inject(CashfreePaymentService);
+  private readonly analytics = inject(ReportAnalyticsService);
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly match = input<CricketMatch | null>(null);
@@ -220,6 +222,8 @@ export class PaymentModalComponent {
       const order = await this.cashfree.createOrder({
         matchId: currentMatch.id,
         matchTitle: `${currentMatch.homeTeam.name} vs ${currentMatch.awayTeam.name}`,
+        league: currentMatch.league,
+        format: currentMatch.format,
         customerPhone: cleanPhone,
         customerEmail: cleanEmail,
         customerName: cleanName || undefined,
@@ -268,7 +272,8 @@ export class PaymentModalComponent {
     try {
       const verification = await this.cashfree.verifyOrder(orderId);
       if (verification.paid) {
-        this.cashfree.markMatchPaid(currentMatch.id);
+        this.cashfree.markMatchPaid(currentMatch.id, orderId);
+        this.analytics.recordPaidOrder(currentMatch, verification.amount ?? this.priceInr, orderId);
         this.stage.set('form');
         this.pendingOrderId.set(null);
         const dialog = this.dialogRef()?.nativeElement;
@@ -293,6 +298,11 @@ export class PaymentModalComponent {
     this.stage.set('verifying');
     setTimeout(() => {
       this.cashfree.markMatchPaid(currentMatch.id);
+      this.analytics.recordPaidOrder(
+        currentMatch,
+        this.priceInr,
+        `local_${currentMatch.id}_${Date.now()}`,
+      );
       this.stage.set('form');
       const dialog = this.dialogRef()?.nativeElement;
       if (dialog?.open) {

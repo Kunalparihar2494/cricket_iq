@@ -1,3 +1,5 @@
+const { getSupabaseConfig, supabaseRest } = require('./_supabase');
+
 const DEFAULT_API_VERSION = '2025-01-01';
 const ORDER_ID_PATTERN = /^ciq_[a-zA-Z0-9_-]{6,80}$/;
 
@@ -63,10 +65,28 @@ module.exports = async function handler(req, res) {
 
     const orderStatus = String(data.order_status || 'UNKNOWN').toUpperCase();
     const matchId = data.order_tags && typeof data.order_tags.match_id === 'string' ? data.order_tags.match_id : '';
+    const isPaid = orderStatus === 'PAID';
+
+    if (getSupabaseConfig()) {
+      const updateBody = {
+        status: orderStatus,
+        updated_at: new Date().toISOString(),
+      };
+      if (isPaid) {
+        updateBody.paid_at = new Date().toISOString();
+        if (data.order_amount) {
+          updateBody.amount_inr = Number(data.order_amount);
+        }
+      }
+      await supabaseRest(`report_orders?order_id=eq.${encodeURIComponent(data.order_id || rawOrderId)}`, {
+        method: 'PATCH',
+        body: updateBody,
+      });
+    }
 
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({
-      paid: orderStatus === 'PAID',
+      paid: isPaid,
       orderId: data.order_id || rawOrderId,
       orderStatus,
       matchId,

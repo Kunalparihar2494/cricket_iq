@@ -36,13 +36,22 @@
         <span class="stat-label">Custom PDFs Uploaded</span>
         <strong class="stat-value gold">{{ uploadedCount() }}</strong>
       </div>
+      <div class="stat-card">
+        <span class="stat-label">Total PDF Downloads</span>
+        <strong class="stat-value blue">{{ totalDownloads() }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Paid Revenue ({{ totalPaidOrders() }} orders)</span>
+        <strong class="stat-value green">&#8377;{{ formatInr(actualRevenueInr()) }}</strong>
+      </div>
     </section>
 
-    <p class="storage-note" role="note">
-      <strong>Storage notice:</strong> Uploaded PDFs are saved in <strong>IndexedDB</strong> and
-      league/match visibility in <strong>localStorage</strong> for instant persistence in this
-      browser with zero extra cloud cost. When you want changes synced across all visitors and
-      devices, plug in Vercel Blob + a database behind <code>AdminContentService</code>.
+    <p class="storage-note" [class.storage-cloud]="cloudEnabled()" role="note">
+      @if (cloudEnabled()) {
+        <strong>Connected to Supabase Cloud:</strong> Uploaded PDFs (private bucket <code>match-reports</code>), league/match visibility, Cashfree paid orders, and download counters are synced live across all visitors and devices.
+      } @else {
+        <strong>Local fallback mode:</strong> Add <code>SUPABASE_URL</code> and <code>SUPABASE_SERVICE_ROLE_KEY</code> in Vercel and run <code>supabase/schema.sql</code> to sync PDFs, visibility, Cashfree orders, and analytics across all visitors and devices.
+      }
     </p>
 
     @if (feedback(); as msg) {
@@ -54,6 +63,251 @@
         {{ msg.text }}
       </p>
     }
+
+    <!-- ── Downloads, Top Matches & Revenue Calculator ─────────────────── -->
+    <section class="panel-card" aria-label="Downloads and revenue analytics">
+      <div class="panel-header">
+        <div>
+          <h2>Downloads &amp; Revenue Calculator</h2>
+          <p>
+            Track which matches, leagues, and formats get the most interest, and project profit at different PDF prices.
+          </p>
+        </div>
+
+        <div class="bulk-actions">
+          <button
+            type="button"
+            class="mini-btn"
+            (click)="refreshAnalytics()"
+          >
+            Refresh Stats
+          </button>
+          <button
+            type="button"
+            class="mini-btn"
+            [class.mini-btn-active]="rankingSort() === 'downloads'"
+            (click)="rankingSort.set('downloads')"
+          >
+            Most Downloaded
+          </button>
+          <button
+            type="button"
+            class="mini-btn"
+            [class.mini-btn-active]="rankingSort() === 'revenue'"
+            (click)="rankingSort.set('revenue')"
+          >
+            Highest Revenue
+          </button>
+          @if (!confirmReset()) {
+            <button
+              type="button"
+              class="mini-btn mini-btn-muted"
+              [disabled]="analyticsList().length === 0"
+              (click)="requestResetAnalytics()"
+            >
+              {{ cloudEnabled() ? 'Clear DL Counters' : 'Reset Stats' }}
+            </button>
+          } @else {
+            <button type="button" class="mini-btn mini-btn-danger" (click)="confirmResetAnalytics()">
+              Confirm
+            </button>
+            <button type="button" class="mini-btn mini-btn-muted" (click)="cancelResetAnalytics()">
+              Cancel
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- Calculator Controls & Outputs -->
+      <div class="calculator-grid">
+        <div class="calc-inputs">
+          <div class="calc-field">
+            <label for="calc-price" class="admin-filter-label">Price per PDF (&#8377;)</label>
+            <div class="price-input-row">
+              <input
+                id="calc-price"
+                type="number"
+                min="0"
+                max="100000"
+                step="1"
+                class="control-input"
+                [ngModel]="calculatorPrice()"
+                (ngModelChange)="onCalculatorPriceChange($event)"
+              />
+              <div class="preset-group" aria-label="Price presets">
+                @for (preset of pricePresets; track preset) {
+                  <button
+                    type="button"
+                    class="preset-btn"
+                    [class.preset-active]="calculatorPrice() === preset"
+                    (click)="applyPricePreset(preset)"
+                  >
+                    &#8377;{{ preset }}
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="calc-field">
+            <label for="calc-fee" class="admin-filter-label">Est. Cashfree Fee (%)</label>
+            <input
+              id="calc-fee"
+              type="number"
+              min="0"
+              max="30"
+              step="0.05"
+              class="control-input"
+              [ngModel]="gatewayFeePercent()"
+              (ngModelChange)="onGatewayFeeChange($event)"
+            />
+          </div>
+          <p class="calc-hint">
+            Projection only — changing this does <strong>not</strong> alter live Cashfree checkout pricing (set via <code>REPORT_PRICE_INR</code> in Vercel).
+          </p>
+        </div>
+
+        <div class="calc-outputs">
+          <div class="calc-tile">
+            <span class="calc-tile-label">Projected Gross</span>
+            <strong class="calc-tile-value">&#8377;{{ formatInr(projectedGrossInr()) }}</strong>
+            <span class="calc-tile-sub">{{ totalPaidOrders() }} paid &times; &#8377;{{ formatInr(calculatorPrice()) }}</span>
+          </div>
+          <div class="calc-tile">
+            <span class="calc-tile-label">Est. Gateway Fee</span>
+            <strong class="calc-tile-value red">&#8377;{{ formatInr(estimatedGatewayFeeInr()) }}</strong>
+            <span class="calc-tile-sub">{{ gatewayFeePercent() }}% PG fee</span>
+          </div>
+          <div class="calc-tile">
+            <span class="calc-tile-label">Est. Net Profit</span>
+            <strong class="calc-tile-value green">&#8377;{{ formatInr(estimatedNetProfitInr()) }}</strong>
+            <span class="calc-tile-sub">After Cashfree fee</span>
+          </div>
+          <div class="calc-tile">
+            <span class="calc-tile-label">If All Downloads Paid</span>
+            <strong class="calc-tile-value gold">&#8377;{{ formatInr(potentialDownloadValueInr()) }}</strong>
+            <span class="calc-tile-sub">{{ totalDownloads() }} downloads &times; &#8377;{{ formatInr(calculatorPrice()) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rankings & Category Breakdowns -->
+      <div class="analytics-split">
+        <div class="analytics-box">
+          <h3>Top Matches ({{ rankingSort() === 'revenue' ? 'By Revenue' : 'By Downloads' }})</h3>
+          @if (topMatches().length > 0) {
+            <ul class="rank-list">
+              @for (item of topMatches(); track item.matchId; let idx = $index) {
+                <li class="rank-item">
+                  <div class="rank-head">
+                    <span class="rank-num">#{{ idx + 1 }}</span>
+                    <div class="rank-copy">
+                      <span class="rank-title">{{ item.matchTitle }}</span>
+                      <span class="rank-sub">{{ item.league }} &middot; {{ item.format }}</span>
+                    </div>
+                    <div class="rank-metrics">
+                      <span class="metric-dl">{{ item.downloads }} DL</span>
+                      <span class="metric-rev">&#8377;{{ formatInr(item.revenueInr) }}</span>
+                    </div>
+                  </div>
+                  <div class="rank-bar-track" aria-hidden="true">
+                    <div class="rank-bar-fill" [style.width.%]="getRankingBarWidth(item)"></div>
+                  </div>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="analytics-empty">
+              No PDF downloads recorded yet. Test a payment &amp; download on <strong>/reports</strong> or <strong>/</strong> to see rankings here.
+            </p>
+          }
+        </div>
+
+        <div class="analytics-side">
+          <div class="analytics-box">
+            <h3>Interest by League</h3>
+            @if (leagueAnalytics().length > 0) {
+              <ul class="bucket-list">
+                @for (bucket of leagueAnalytics(); track bucket.label) {
+                  <li class="bucket-item">
+                    <div class="bucket-row">
+                      <span class="bucket-label">{{ bucket.label }}</span>
+                      <span class="bucket-stats">
+                        {{ bucket.downloads }} DL ({{ bucket.sharePercent }}%) &middot; &#8377;{{ formatInr(bucket.revenueInr) }}
+                      </span>
+                    </div>
+                    <div class="rank-bar-track" aria-hidden="true">
+                      <div class="rank-bar-fill bar-gold" [style.width.%]="bucket.sharePercent"></div>
+                    </div>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="analytics-empty">Waiting for league download data.</p>
+            }
+          </div>
+
+          <div class="analytics-box">
+            <h3>Interest by Format</h3>
+            @if (formatAnalytics().length > 0) {
+              <ul class="bucket-list">
+                @for (bucket of formatAnalytics(); track bucket.label) {
+                  <li class="bucket-item">
+                    <div class="bucket-row">
+                      <span class="bucket-label">{{ bucket.label }}</span>
+                      <span class="bucket-stats">
+                        {{ bucket.downloads }} DL ({{ bucket.sharePercent }}%) &middot; &#8377;{{ formatInr(bucket.revenueInr) }}
+                      </span>
+                    </div>
+                    <div class="rank-bar-track" aria-hidden="true">
+                      <div class="rank-bar-fill bar-blue" [style.width.%]="bucket.sharePercent"></div>
+                    </div>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="analytics-empty">Waiting for format download data.</p>
+            }
+          </div>
+        </div>
+      </div>
+
+      @if (recentOrders().length > 0) {
+        <div class="orders-box">
+          <h3>Recent Paid Orders (Cashfree)</h3>
+          <div class="table-scroll">
+            <table class="orders-table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Match</th>
+                  <th>Customer</th>
+                  <th>Amount</th>
+                  <th>Paid At</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (order of recentOrders(); track order.orderId) {
+                  <tr>
+                    <td><code class="order-id-code">{{ order.orderId }}</code></td>
+                    <td>
+                      <div class="order-match">{{ order.matchTitle }}</div>
+                      <div class="match-sub">{{ order.league }}</div>
+                    </td>
+                    <td>
+                      <div>{{ order.customerEmail || '—' }}</div>
+                      <div class="match-sub">{{ order.customerPhone || '—' }}</div>
+                    </td>
+                    <td class="order-amount">&#8377;{{ formatInr(order.amountInr) }}</td>
+                    <td class="match-sub">{{ formatTimestamp(order.paidAt) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+    </section>
 
     <!-- ── League Visibility Controls ──────────────────────────────────── -->
     <section class="panel-card">
@@ -165,6 +419,20 @@
         </label>
 
         <label class="admin-filter-field">
+          <span class="admin-filter-label">Sort</span>
+          <select
+            class="control-input"
+            [ngModel]="sortBy()"
+            (ngModelChange)="sortBy.set($event)"
+            aria-label="Sort matches"
+          >
+            <option value="recent">Most recent</option>
+            <option value="downloads">Most downloaded</option>
+            <option value="revenue">Highest revenue</option>
+          </select>
+        </label>
+
+        <label class="admin-filter-field">
           <span class="admin-filter-label">Search</span>
           <input
             type="search"
@@ -203,6 +471,7 @@
               <th>Match</th>
               <th>League / Date</th>
               <th>PDF Status</th>
+              <th>Downloads / Rev.</th>
               <th class="actions-col">Actions</th>
             </tr>
           </thead>
@@ -256,6 +525,18 @@
                   }
                 </td>
 
+                <td>
+                  @if (getMatchStats(match.id); as st) {
+                    <div class="stats-cell-main">
+                      <span class="stats-dl">{{ st.downloads }} DL</span>
+                      <span class="stats-rev">&#8377;{{ formatInr(st.revenueInr) }}</span>
+                    </div>
+                    <div class="match-sub">{{ st.paidOrders }} paid</div>
+                  } @else {
+                    <span class="stats-zero">0 DL &middot; &#8377;0</span>
+                  }
+                </td>
+
                 <td class="actions-col">
                   <div class="row-actions">
                     <label
@@ -303,7 +584,7 @@
               </tr>
             } @empty {
               <tr>
-                <td colspan="5" class="empty-cell">No matches match your current filters.</td>
+                <td colspan="6" class="empty-cell">No matches match your current filters.</td>
               </tr>
             }
           </tbody>

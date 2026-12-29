@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CricketMatch } from '../../core/models/match.model';
 import { CashfreePaymentService } from '../../core/services/cashfree-payment.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
+import { ReportAnalyticsService } from '../../core/services/report-analytics.service';
 import { HeaderComponent } from '../../layout/header/header.component';
 import { PaymentModalComponent } from '../../shared/components/payment-modal/payment-modal.component';
 
@@ -17,6 +18,7 @@ import { PaymentModalComponent } from '../../shared/components/payment-modal/pay
 export class HomeComponent implements OnInit {
   private readonly pdfExport = inject(PdfExportService);
   private readonly cashfree = inject(CashfreePaymentService);
+  private readonly analytics = inject(ReportAnalyticsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
@@ -167,7 +169,12 @@ export class HomeComponent implements OnInit {
     try {
       const verification = await this.cashfree.verifyOrder(orderId);
       if (verification.paid) {
-        this.cashfree.markMatchPaid(verification.matchId || this.featuredMatch.id);
+        this.cashfree.markMatchPaid(verification.matchId || this.featuredMatch.id, orderId);
+        this.analytics.recordPaidOrder(
+          this.featuredMatch,
+          verification.amount ?? this.reportPriceInr,
+          orderId,
+        );
         await this.downloadFeaturedReport();
       } else {
         this.downloadError.set(
@@ -195,6 +202,10 @@ export class HomeComponent implements OnInit {
 
     try {
       await this.pdfExport.downloadMatchPdf(this.featuredMatch);
+      this.analytics.recordDownload(
+        this.featuredMatch,
+        this.cashfree.getPaidOrderId(this.featuredMatch.id),
+      );
       this.downloadDone.set(true);
       setTimeout(() => this.downloadDone.set(false), 2600);
     } catch (error) {

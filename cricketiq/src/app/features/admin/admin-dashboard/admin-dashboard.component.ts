@@ -7,6 +7,7 @@ import { CricketMatch } from '../../../core/models/match.model';
 import { AdminContentService, UploadedPdfMeta } from '../../../core/services/admin-content.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { MatchDataService } from '../../../core/services/match-data.service';
+import { MatchReportStats, ReportAnalyticsService } from '../../../core/services/report-analytics.service';
 import { HeaderComponent } from '../../../layout/header/header.component';
 import {
   extractLeagueOptions,
@@ -18,6 +19,14 @@ interface LeagueSummary {
   name: string;
   count: number;
   visible: boolean;
+}
+
+interface AnalyticsBucket {
+  label: string;
+  downloads: number;
+  paidOrders: number;
+  revenueInr: number;
+  sharePercent: number;
 }
 
 @Component({
@@ -32,6 +41,7 @@ export class AdminDashboardComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly matchData = inject(MatchDataService);
   private readonly adminContent = inject(AdminContentService);
+  private readonly analytics = inject(ReportAnalyticsService);
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly user = this.auth.user;
@@ -45,6 +55,13 @@ export class AdminDashboardComponent implements OnInit {
   readonly statusFilter = signal('');
   readonly visibilityFilter = signal<'all' | 'visible' | 'hidden'>('all');
   readonly pdfFilter = signal<'all' | 'custom' | 'auto'>('all');
+  readonly sortBy = signal<'recent' | 'downloads' | 'revenue'>('recent');
+  readonly rankingSort = signal<'downloads' | 'revenue'>('downloads');
+  readonly confirmReset = signal(false);
+
+  readonly pricePresets = [29, 49, 99];
+  readonly calculatorPrice = this.analytics.calculatorPriceInr;
+  readonly gatewayFeePercent = this.analytics.gatewayFeePercent;
 
   readonly busyMatchId = signal<string | null>(null);
   readonly feedback = signal<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -57,6 +74,98 @@ export class AdminDashboardComponent implements OnInit {
     { label: 'In play', value: 'In play' },
     { label: 'Upcoming', value: 'Upcoming' },
   ];
+
+  readonly analyticsList = computed<MatchReportStats[]>(() => {
+    const entries = Object.values(this.analytics.statsByMatch());
+    const sortKey = this.rankingSort();
+    return [...entries].sort((a, b) => {
+      if (sortKey === 'revenue') {
+        return b.revenueInr - a.revenueInr || b.downloads - a.downloads;
+      }
+      return b.downloads - a.downloads || b.revenueInr - a.revenueInr;
+    });
+  });
+
+  readonly topMatches = computed(() => this.analyticsList().slice(0, 8));
+
+  readonly totalDownloads = computed(() =>
+    this.analyticsList().reduce((sum, item) => sum + item.downloads, 0),
+  );
+
+  readonly totalPaidOrders = computed(() =>
+    this.analyticsList().reduce((sum, item) => sum + item.paidOrders, 0),
+  );
+
+  readonly actualRevenueInr = computed(() =>
+    Math.round(this.analyticsList().reduce((sum, item) => sum + item.revenueInr, 0) * 100) / 100,
+  );
+
+  readonly maxMatchMetric = computed(() => {
+    const list = this.topMatches();
+    if (list.length === 0) return 1;
+    const isRev = this.rankingSort() === 'revenue';
+    return Math.max(1, ...list.map((item) => (isRev ? item.revenueInr : item.downloads)));
+  });
+
+  readonly projectedGrossInr = computed(() =>
+    Math.round(this.totalPaidOrders() * this.calculatorPrice() * 100) / 100,
+  );
+
+  readonly estimatedGatewayFeeInr = computed(() =>
+    Math.round(this.projectedGrossInr() * (this.gatewayFeePercent() / 100) * 100) / 100,
+  );
+
+  readonly estimatedNetProfitInr = computed(() =>
+    Math.round((this.projectedGrossInr() - this.estimatedGatewayFeeInr()) * 100) / 100,
+  );
+
+  readonly potentialDownloadValueInr = computed(() =>
+    Math.round(this.totalDownloads() * this.calculatorPrice() * 100) / 100,
+  );
+
+  readonly leagueAnalytics = computed<AnalyticsBucket[]>(() => {
+    const map = new Map<string, { downloads: number; paidOrders: number; revenueInr: number }>();
+    for (const item of this.analyticsList()) {
+      const prev = map.get(item.league) ?? { downloads: 0, paidOrders: 0, revenueInr: 0 };
+      map.set(item.league, {
+        downloads: prev.downloads + item.downloads,
+        paidOrders: prev.paidOrders + item.paidOrders,
+        revenueInr: prev.revenueInr + item.revenueInr,
+      });
+    }
+    const totalDl = Math.max(1, this.totalDownloads());
+    return Array.from(map.entries())
+      .map(([label, stats]) => ({
+        label,
+        ...stats,
+        revenueInr: Math.round(stats.revenueInr * 100) / 100,
+        sharePercent: Math.round((stats.downloads / totalDl) * 100),
+      }))
+      .sort((a, b) => b.downloads - a.downloads || b.revenueInr - a.revenueInr)
+      .slice(0, 6);
+  });
+
+  readonly formatAnalytics = computed<AnalyticsBucket[]>(() => {
+    const map = new Map<string, { downloads: number; paidOrders: number; revenueInr: number }>();
+    for (const item of this.analyticsList()) {
+      const key = item.format || 'OTHER';
+      const prev = map.get(key) ?? { downloads: 0, paidOrders: 0, revenueInr: 0 };
+      map.set(key, {
+        downloads: prev.downloads + item.downloads,
+        paidOrders: prev.paidOrders + item.paidOrders,
+        revenueInr: prev.revenueInr + item.revenueInr,
+      });
+    }
+    const totalDl = Math.max(1, this.totalDownloads());
+    return Array.from(map.entries())
+      .map(([label, stats]) => ({
+        label,
+        ...stats,
+        revenueInr: Math.round(stats.revenueInr * 100) / 100,
+        sharePercent: Math.round((stats.downloads / totalDl) * 100),
+      }))
+      .sort((a, b) => b.downloads - a.downloads || b.revenueInr - a.revenueInr);
+  });
 
   readonly leagueSummaries = computed<LeagueSummary[]>(() => {
     const counts = new Map<string, number>();
@@ -78,13 +187,15 @@ export class AdminDashboardComponent implements OnInit {
     const status = this.statusFilter();
     const vis = this.visibilityFilter();
     const pdf = this.pdfFilter();
+    const sort = this.sortBy();
     const query = this.searchQuery().trim().toLowerCase();
 
     const hiddenLeagues = new Set(this.adminContent.hiddenLeagues());
     const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
     const uploaded = this.adminContent.uploadedPdfs();
+    const statsMap = this.analytics.statsByMatch();
 
-    return this.matches().filter((match) => {
+    const filtered = this.matches().filter((match) => {
       if (league && match.league !== league) {
         return false;
       }
@@ -117,6 +228,22 @@ export class AdminDashboardComponent implements OnInit {
       }
       return true;
     });
+
+    if (sort === 'downloads') {
+      return [...filtered].sort(
+        (a, b) =>
+          (statsMap[b.id]?.downloads ?? 0) - (statsMap[a.id]?.downloads ?? 0) ||
+          (statsMap[b.id]?.revenueInr ?? 0) - (statsMap[a.id]?.revenueInr ?? 0),
+      );
+    }
+    if (sort === 'revenue') {
+      return [...filtered].sort(
+        (a, b) =>
+          (statsMap[b.id]?.revenueInr ?? 0) - (statsMap[a.id]?.revenueInr ?? 0) ||
+          (statsMap[b.id]?.downloads ?? 0) - (statsMap[a.id]?.downloads ?? 0),
+      );
+    }
+    return filtered;
   });
 
   readonly hasActiveTableFilters = computed(() =>
@@ -125,6 +252,7 @@ export class AdminDashboardComponent implements OnInit {
         this.statusFilter() ||
         this.visibilityFilter() !== 'all' ||
         this.pdfFilter() !== 'all' ||
+        this.sortBy() !== 'recent' ||
         this.searchQuery().trim(),
     ),
   );
@@ -156,10 +284,18 @@ export class AdminDashboardComponent implements OnInit {
     () => this.leagueSummaries().filter((l) => !l.visible).length,
   );
   readonly uploadedCount = computed(() => Object.keys(this.adminContent.uploadedPdfs()).length);
+  readonly cloudEnabled = computed(() => this.adminContent.cloudEnabled() || this.analytics.cloudEnabled());
+  readonly recentOrders = this.analytics.recentOrders;
 
   ngOnInit(): void {
-    if (isPlatformBrowser(this.platformId) && !this.auth.isLocalEnvironment()) {
-      void this.loadProductionMatches();
+    if (isPlatformBrowser(this.platformId)) {
+      if (this.auth.isLocalEnvironment()) {
+        this.analytics.refresh();
+      } else {
+        void this.adminContent.syncFromServer(true);
+        void this.analytics.loadAdminAnalytics();
+        void this.loadProductionMatches();
+      }
     }
   }
 
@@ -240,7 +376,73 @@ export class AdminDashboardComponent implements OnInit {
     this.statusFilter.set('');
     this.visibilityFilter.set('all');
     this.pdfFilter.set('all');
+    this.sortBy.set('recent');
     this.searchQuery.set('');
+  }
+
+  getMatchStats(matchId: string): MatchReportStats | null {
+    return this.analytics.getMatchStats(matchId);
+  }
+
+  getRankingBarWidth(item: MatchReportStats): number {
+    const value = this.rankingSort() === 'revenue' ? item.revenueInr : item.downloads;
+    return Math.round((value / this.maxMatchMetric()) * 100);
+  }
+
+  formatInr(amount: number): string {
+    return amount.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  }
+
+  onCalculatorPriceChange(value: string | number): void {
+    this.analytics.setCalculatorPrice(Number(value));
+  }
+
+  onGatewayFeeChange(value: string | number): void {
+    this.analytics.setGatewayFeePercent(Number(value));
+  }
+
+  applyPricePreset(price: number): void {
+    this.analytics.setCalculatorPrice(price);
+  }
+
+  requestResetAnalytics(): void {
+    this.confirmReset.set(true);
+  }
+
+  cancelResetAnalytics(): void {
+    this.confirmReset.set(false);
+  }
+
+  async confirmResetAnalytics(): Promise<void> {
+    try {
+      await this.analytics.resetAnalytics();
+      this.confirmReset.set(false);
+      this.setFeedback(
+        'success',
+        this.analytics.cloudEnabled()
+          ? 'Download counters cleared (paid Cashfree orders preserved).'
+          : 'Download counters and revenue analytics have been reset.',
+      );
+    } catch {
+      this.confirmReset.set(false);
+      this.setFeedback('error', 'Could not reset download counters.');
+    }
+  }
+
+  refreshAnalytics(): void {
+    this.analytics.refresh();
+    this.setFeedback('success', 'Refreshed download counters and paid orders.');
+  }
+
+  formatTimestamp(iso: string): string {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   }
 
   toggleLeague(league: string): void {
@@ -288,7 +490,7 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   async downloadUploadedPdf(match: CricketMatch): Promise<void> {
-    const ok = await this.adminContent.downloadCustomPdf(match.id);
+    const ok = await this.adminContent.downloadCustomPdf(match.id, undefined, true);
     if (!ok) {
       this.setFeedback('error', 'Could not read stored PDF file.');
     }

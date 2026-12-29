@@ -1,5 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
-import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable, isDevMode, PLATFORM_ID, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 
 export interface UploadedPdfMeta {
   matchId: string;
@@ -10,6 +12,13 @@ export interface UploadedPdfMeta {
 
 interface StoredPdfRecord extends UploadedPdfMeta {
   data: ArrayBuffer;
+}
+
+interface SettingsResponse {
+  configured: boolean;
+  hiddenLeagues: string[];
+  hiddenMatchIds: string[];
+  customPdfs: Record<string, UploadedPdfMeta>;
 }
 
 const DB_NAME = 'cricketiq_admin_pdfs';
@@ -23,14 +32,17 @@ const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
   providedIn: 'root',
 })
 export class AdminContentService {
+  private readonly http = inject(HttpClient);
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly hiddenLeagues = signal<string[]>([]);
   readonly hiddenMatchIds = signal<string[]>([]);
   readonly uploadedPdfs = signal<Record<string, UploadedPdfMeta>>({});
   readonly storageReady = signal(false);
+  readonly cloudEnabled = signal(false);
 
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private syncPromise: Promise<void> | null = null;
 
   constructor() {
     if (isPlatformBrowser(this.platformId)) {
@@ -38,6 +50,49 @@ export class AdminContentService {
       this.loadHiddenMatches();
       void this.refreshPdfMetadata();
     }
+  }
+
+  private isLocalEnvironment(): boolean {
+    if (isDevMode()) {
+      return true;
+    }
+    if (!isPlatformBrowser(this.platformId)) {
+      return false;
+    }
+    const hostname = window.location.hostname;
+    return hostname === 'localhost' || hostname === '127.0.0.1';
+  }
+
+  async syncFromServer(force = false): Promise<void> {
+    if (!isPlatformBrowser(this.platformId) || this.isLocalEnvironment()) {
+      this.cloudEnabled.set(false);
+      return;
+    }
+    if (this.syncPromise && !force) {
+      return this.syncPromise;
+    }
+
+    this.syncPromise = (async () => {
+      try {
+        const res = await firstValueFrom(this.http.get<SettingsResponse>('/api/settings'));
+        if (res?.configured) {
+          this.cloudEnabled.set(true);
+          this.hiddenLeagues.set(Array.isArray(res.hiddenLeagues) ? res.hiddenLeagues : []);
+          this.hiddenMatchIds.set(Array.isArray(res.hiddenMatchIds) ? res.hiddenMatchIds : []);
+          this.uploadedPdfs.set(res.customPdfs && typeof res.customPdfs === 'object' ? res.customPdfs : {});
+        } else {
+          this.cloudEnabled.set(false);
+        }
+      } catch (error) {
+        console.error('Failed to sync settings from Supabase:', error);
+        this.cloudEnabled.set(false);
+      } finally {
+        this.storageReady.set(true);
+        this.syncPromise = null;
+      }
+    })();
+
+    return this.syncPromise;
   }
 
   isLeagueVisible(league: string): boolean {
@@ -110,6 +165,10 @@ export class AdminContentService {
       return { ok: false, error: 'PDF file must be 15 MB or smaller.' };
     }
 
+    if (this.cloudEnabled()) {
+      return this.uploadPdfToSupabase(matchId, file);
+    }
+
     try {
       const data = await file.arrayBuffer();
       const record: StoredPdfRecord = {
@@ -142,9 +201,90 @@ export class AdminContentService {
     }
   }
 
+  private async uploadPdfToSupabase(
+    matchId: string,
+    file: File,
+  ): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const signRes = await firstValueFrom(
+        this.http.post<{ uploadUrl: string; storagePath: string; fileName: string }>(
+          '/api/pdf-admin?action=upload-url',
+          {
+            matchId,
+            fileName: file.name,
+            fileSize: file.size,
+          },
+          { withCredentials: true },
+        ),
+      );
+
+      const uploadResp = await fetch(signRes.uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/pdf',
+          'x-upsert': 'true',
+        },
+        body: file,
+      });
+
+      if (!uploadResp.ok) {
+        return {
+          ok: false,
+          error: `Cloud upload failed (HTTP ${uploadResp.status}). Please try again.`,
+        };
+      }
+
+      const confirmRes = await firstValueFrom(
+        this.http.post<{ ok: boolean; meta: UploadedPdfMeta }>(
+          '/api/pdf-admin?action=confirm',
+          {
+            matchId,
+            fileName: file.name,
+            fileSize: file.size,
+            storagePath: signRes.storagePath,
+          },
+          { withCredentials: true },
+        ),
+      );
+
+      if (confirmRes?.meta) {
+        this.uploadedPdfs.update((map) => ({
+          ...map,
+          [matchId]: confirmRes.meta,
+        }));
+      }
+      return { ok: true };
+    } catch (err) {
+      console.error('Supabase PDF upload failed:', err);
+      const httpErr = err as { error?: { error?: string }; message?: string };
+      return {
+        ok: false,
+        error: httpErr?.error?.error || httpErr?.message || 'Failed to upload PDF to Supabase.',
+      };
+    }
+  }
+
   async deletePdf(matchId: string): Promise<boolean> {
     if (!isPlatformBrowser(this.platformId)) {
       return false;
+    }
+
+    if (this.cloudEnabled()) {
+      try {
+        const params = new HttpParams().set('matchId', matchId);
+        await firstValueFrom(
+          this.http.delete('/api/pdf-admin', { params, withCredentials: true }),
+        );
+        this.uploadedPdfs.update((map) => {
+          const next = { ...map };
+          delete next[matchId];
+          return next;
+        });
+        return true;
+      } catch (error) {
+        console.error('Failed to delete cloud PDF:', error);
+        return false;
+      }
     }
 
     try {
@@ -165,9 +305,49 @@ export class AdminContentService {
     }
   }
 
-  async downloadCustomPdf(matchId: string): Promise<boolean> {
+  async downloadCustomPdf(
+    matchId: string,
+    orderId?: string,
+    isAdmin = false,
+  ): Promise<boolean> {
     if (!isPlatformBrowser(this.platformId)) {
       return false;
+    }
+
+    if (this.cloudEnabled()) {
+      try {
+        const url = isAdmin ? '/api/pdf-admin' : '/api/pdf-download';
+        let params = new HttpParams().set('matchId', matchId);
+        if (isAdmin) {
+          params = params.set('action', 'download');
+        } else if (orderId) {
+          params = params.set('order_id', orderId);
+        }
+
+        const res = await firstValueFrom(
+          this.http.get<{ hasCustomPdf?: boolean; url?: string; fileName?: string }>(url, {
+            params,
+            withCredentials: isAdmin,
+          }),
+        );
+
+        if (!res?.url) {
+          return false;
+        }
+
+        const anchor = document.createElement('a');
+        anchor.href = res.url;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener';
+        anchor.download = res.fileName || `${matchId}.pdf`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        return true;
+      } catch (error) {
+        console.error('Failed to fetch signed PDF URL:', error);
+        return false;
+      }
     }
 
     try {
@@ -201,6 +381,24 @@ export class AdminContentService {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  private persistVisibilityToCloud(): void {
+    if (!this.cloudEnabled()) {
+      return;
+    }
+    firstValueFrom(
+      this.http.put(
+        '/api/settings',
+        {
+          hiddenLeagues: this.hiddenLeagues(),
+          hiddenMatchIds: this.hiddenMatchIds(),
+        },
+        { withCredentials: true },
+      ),
+    ).catch((err) => {
+      console.error('Failed to save visibility settings to Supabase:', err);
+    });
+  }
+
   private loadHiddenLeagues(): void {
     try {
       const raw = localStorage.getItem(HIDDEN_LEAGUES_KEY);
@@ -220,6 +418,10 @@ export class AdminContentService {
   private saveHiddenLeagues(leagues: string[]): void {
     this.hiddenLeagues.set(leagues);
     if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    if (this.cloudEnabled()) {
+      this.persistVisibilityToCloud();
       return;
     }
     try {
@@ -250,6 +452,10 @@ export class AdminContentService {
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
+    if (this.cloudEnabled()) {
+      this.persistVisibilityToCloud();
+      return;
+    }
     try {
       localStorage.setItem(HIDDEN_MATCHES_KEY, JSON.stringify(matchIds));
     } catch (error) {
@@ -258,11 +464,18 @@ export class AdminContentService {
   }
 
   private async refreshPdfMetadata(): Promise<void> {
+    if (this.cloudEnabled()) {
+      return;
+    }
     try {
       const db = await this.openDb();
       const all = await this.runRequest<StoredPdfRecord[]>(
         db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll(),
       );
+
+      if (this.cloudEnabled()) {
+        return;
+      }
 
       const metaMap: Record<string, UploadedPdfMeta> = {};
       for (const rec of all) {

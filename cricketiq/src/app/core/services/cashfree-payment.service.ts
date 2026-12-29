@@ -6,6 +6,8 @@ import { firstValueFrom } from 'rxjs';
 export interface CashfreeOrderRequest {
   matchId: string;
   matchTitle: string;
+  league?: string;
+  format?: string;
   customerPhone: string;
   customerEmail: string;
   customerName?: string;
@@ -58,6 +60,7 @@ declare global {
 }
 
 const PAID_STORAGE_KEY = 'ciq_paid_reports';
+const PAID_ORDERS_STORAGE_KEY = 'ciq_paid_order_map';
 const CUSTOMER_STORAGE_KEY = 'ciq_customer_info';
 const CASHFREE_SDK_URL = 'https://sdk.cashfree.com/js/v3/cashfree.js';
 
@@ -71,6 +74,7 @@ export class CashfreePaymentService {
 
   readonly reportPriceInr = 29;
   readonly paidMatchIds = signal<string[]>(this.readPaidMatchIds());
+  private paidOrderMap: Record<string, string> = this.readPaidOrderMap();
 
   isLocalEnvironment(): boolean {
     if (isDevMode()) {
@@ -87,8 +91,25 @@ export class CashfreePaymentService {
     return this.paidMatchIds().includes(matchId);
   }
 
-  markMatchPaid(matchId: string): void {
-    if (!matchId || this.isMatchPaid(matchId)) {
+  getPaidOrderId(matchId: string): string | undefined {
+    return this.paidOrderMap[matchId];
+  }
+
+  markMatchPaid(matchId: string, orderId?: string): void {
+    if (!matchId) {
+      return;
+    }
+    if (orderId) {
+      this.paidOrderMap = { ...this.paidOrderMap, [matchId]: orderId };
+      if (isPlatformBrowser(this.platformId)) {
+        try {
+          localStorage.setItem(PAID_ORDERS_STORAGE_KEY, JSON.stringify(this.paidOrderMap));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    }
+    if (this.isMatchPaid(matchId)) {
       return;
     }
     const next = [...this.paidMatchIds(), matchId];
@@ -221,6 +242,22 @@ export class CashfreePaymentService {
         : [];
     } catch {
       return [];
+    }
+  }
+
+  private readPaidOrderMap(): Record<string, string> {
+    if (!isPlatformBrowser(this.platformId)) {
+      return {};
+    }
+    try {
+      const raw = localStorage.getItem(PAID_ORDERS_STORAGE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+    } catch {
+      return {};
     }
   }
 }

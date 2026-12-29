@@ -8,6 +8,7 @@ import { AdminContentService } from '../../core/services/admin-content.service';
 import { CashfreePaymentService } from '../../core/services/cashfree-payment.service';
 import { MatchDataService } from '../../core/services/match-data.service';
 import { PdfExportService } from '../../core/services/pdf-export.service';
+import { ReportAnalyticsService } from '../../core/services/report-analytics.service';
 import { HeaderComponent } from '../../layout/header/header.component';
 import { PaymentModalComponent } from '../../shared/components/payment-modal/payment-modal.component';
 import { TeamBadgeComponent } from '../../shared/components/team-badge/team-badge.component';
@@ -28,6 +29,7 @@ export class DashboardComponent implements OnInit {
   private readonly matchData = inject(MatchDataService);
   private readonly adminContent = inject(AdminContentService);
   private readonly cashfree = inject(CashfreePaymentService);
+  private readonly analytics = inject(ReportAnalyticsService);
   private readonly pdfExport = inject(PdfExportService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -117,7 +119,7 @@ export class DashboardComponent implements OnInit {
         void this.handleCashfreeReturn(orderId);
       }
     } else {
-      void this.loadLiveMatches().then(() => {
+      void Promise.all([this.adminContent.syncFromServer(), this.loadLiveMatches()]).then(() => {
         if (orderId) {
           void this.handleCashfreeReturn(orderId);
         }
@@ -268,9 +270,10 @@ export class DashboardComponent implements OnInit {
     try {
       const verification = await this.cashfree.verifyOrder(orderId);
       if (verification.paid && verification.matchId) {
-        this.cashfree.markMatchPaid(verification.matchId);
+        this.cashfree.markMatchPaid(verification.matchId, orderId);
         const match = this.matchesSource().find((m) => m.id === verification.matchId);
         if (match) {
+          this.analytics.recordPaidOrder(match, verification.amount ?? this.reportPriceInr, orderId);
           this.apiNotice.set(
             `Payment verified! Downloading report for ${match.homeTeam.name} vs ${match.awayTeam.name}...`,
           );
@@ -303,10 +306,12 @@ export class DashboardComponent implements OnInit {
     this.downloadingId.set(match.id);
 
     try {
-      const servedCustom = await this.adminContent.downloadCustomPdf(match.id);
+      const paidOrderId = this.cashfree.getPaidOrderId(match.id);
+      const servedCustom = await this.adminContent.downloadCustomPdf(match.id, paidOrderId);
       if (!servedCustom) {
         await this.pdfExport.downloadMatchPdf(match);
       }
+      this.analytics.recordDownload(match, paidOrderId);
       this.downloadedId.set(match.id);
       setTimeout(() => {
         if (this.downloadedId() === match.id) {

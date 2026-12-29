@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { getSupabaseConfig, supabaseRest } = require('./_supabase');
 
 const DEFAULT_PRICE_INR = 29;
 const DEFAULT_API_VERSION = '2025-01-01';
@@ -86,6 +87,8 @@ module.exports = async function handler(req, res) {
   const body = await readJsonBody(req);
   const matchId = typeof body.matchId === 'string' ? body.matchId.trim() : '';
   const matchTitle = typeof body.matchTitle === 'string' ? body.matchTitle.trim().slice(0, 120) : 'CricketIQ Match Report';
+  const league = typeof body.league === 'string' && body.league.trim() ? body.league.trim().slice(0, 100) : 'CRICKET';
+  const format = typeof body.format === 'string' && body.format.trim() ? body.format.trim().slice(0, 20) : 'T20';
   const customerPhone = normalizePhone(body.customerPhone);
   const customerEmail = typeof body.customerEmail === 'string' ? body.customerEmail.trim() : '';
   const customerName =
@@ -111,6 +114,7 @@ module.exports = async function handler(req, res) {
 
   const origin = getOrigin(req);
   const returnUrl = `${origin}${returnPath}?cf_order_id=${encodeURIComponent(orderId)}`;
+  const notifyUrl = `${origin}/api/cashfree-webhook`;
 
   const payload = {
     order_id: orderId,
@@ -124,6 +128,7 @@ module.exports = async function handler(req, res) {
     },
     order_meta: {
       return_url: returnUrl,
+      notify_url: notifyUrl,
     },
     order_note: `CricketIQ PDF Report: ${matchTitle}`,
     order_tags: {
@@ -158,6 +163,29 @@ module.exports = async function handler(req, res) {
     if (!upstream.ok || !data.payment_session_id) {
       return res.status(upstream.ok ? 502 : upstream.status).json({
         error: data?.message || 'Unable to create Cashfree payment order.',
+      });
+    }
+
+    // Persist ACTIVE order in Supabase so webhook/verify/analytics share one source of truth
+    if (getSupabaseConfig()) {
+      await supabaseRest('report_orders?on_conflict=order_id', {
+        method: 'POST',
+        headers: {
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: {
+          order_id: data.order_id,
+          match_id: matchId,
+          match_title: matchTitle,
+          league,
+          format,
+          amount_inr: Number(data.order_amount) || amount,
+          currency: data.order_currency || 'INR',
+          status: 'ACTIVE',
+          customer_name: customerName,
+          customer_phone: customerPhone,
+          customer_email: customerEmail,
+        },
       });
     }
 
