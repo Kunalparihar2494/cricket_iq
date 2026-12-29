@@ -51,6 +51,7 @@ export class PaymentModalComponent {
   readonly pendingOrderId = signal<string | null>(null);
 
   private pressedOutside = false;
+  private suppressCloseEmit = false;
 
   constructor() {
     effect(() => {
@@ -66,6 +67,7 @@ export class PaymentModalComponent {
           dialog.showModal();
         }
       } else if (dialog.open) {
+        this.suppressCloseEmit = false;
         dialog.close();
       }
     });
@@ -83,6 +85,21 @@ export class PaymentModalComponent {
     this.errorMessage.set(null);
     this.liveAnnouncement.set('');
     this.pendingOrderId.set(null);
+  }
+
+  private temporarilyHideDialog(): void {
+    const dialog = this.dialogRef()?.nativeElement;
+    if (dialog?.open) {
+      this.suppressCloseEmit = true;
+      dialog.close();
+    }
+  }
+
+  private restoreDialog(): void {
+    const dialog = this.dialogRef()?.nativeElement;
+    if (dialog && this.match() && !dialog.open) {
+      dialog.showModal();
+    }
   }
 
   get normalizedPhone(): string {
@@ -135,6 +152,10 @@ export class PaymentModalComponent {
     const dialog = this.dialogRef()?.nativeElement;
     if (dialog) {
       dialog.returnValue = '';
+    }
+    if (this.suppressCloseEmit) {
+      this.suppressCloseEmit = false;
+      return;
     }
     this.closed.emit();
   }
@@ -233,12 +254,18 @@ export class PaymentModalComponent {
       this.pendingOrderId.set(order.orderId);
       this.stage.set('checkout');
 
+      // Native <dialog>.showModal() sits in the browser top layer above Cashfree's iframe
+      // and marks the background inert. Close it temporarily while Cashfree checkout is open.
+      this.temporarilyHideDialog();
+
       const result = await this.cashfree.openCheckout(order.paymentSessionId, order.mode);
 
       if (result.redirect) {
         // Cashfree is redirecting the page for UPI/NetBanking; return_url handler will verify.
         return;
       }
+
+      this.restoreDialog();
 
       if (result.error) {
         this.stage.set('pending');
@@ -251,6 +278,7 @@ export class PaymentModalComponent {
 
       await this.verifyOrderAndUnlock(order.orderId, currentMatch);
     } catch (err) {
+      this.restoreDialog();
       this.stage.set('form');
       this.errorMessage.set(this.extractErrorMessage(err));
     }
