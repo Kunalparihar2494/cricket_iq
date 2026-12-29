@@ -144,3 +144,30 @@ export function formatShortDateLabel(isoDate: string): string {
     timeZone: 'UTC',
   });
 }
+
+export function normalizeLeagueName(league: string): string {
+  return String(league ?? '').trim().toUpperCase();
+}
+
+/**
+ * Single source of truth for hiding leagues and individual matches across
+ * both /admin and /reports (case- and whitespace-insensitive for leagues).
+ */
+export function filterVisibleMatches(
+  matches: CricketMatch[],
+  hiddenLeagues: readonly string[],
+  hiddenMatchIds: readonly string[],
+): CricketMatch[] {
+  const hiddenLeagueSet = new Set(
+    hiddenLeagues.map((league) => normalizeLeagueName(league)).filter(Boolean),
+  );
+  const hiddenMatchSet = new Set(
+    hiddenMatchIds.map((id) => String(id ?? '').trim()).filter(Boolean),
+  );
+
+  return matches.filter(
+    (match) =>
+      !hiddenLeagueSet.has(normalizeLeagueName(match.league)) &&
+      !hiddenMatchSet.has(String(match.id ?? '').trim()),
+  );
+}

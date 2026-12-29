@@ -11,7 +11,9 @@ import { MatchReportStats, ReportAnalyticsService } from '../../../core/services
 import { HeaderComponent } from '../../../layout/header/header.component';
 import {
   extractLeagueOptions,
+  filterVisibleMatches,
   formatShortDateLabel,
+  normalizeLeagueName,
   sortByMostRecent,
 } from '../../../shared/utils/match-filters.util';
 
@@ -172,12 +174,14 @@ export class AdminDashboardComponent implements OnInit {
     for (const match of this.matches()) {
       counts.set(match.league, (counts.get(match.league) ?? 0) + 1);
     }
-    const hidden = new Set(this.adminContent.hiddenLeagues());
+    const hidden = new Set(
+      this.adminContent.hiddenLeagues().map((league) => normalizeLeagueName(league)),
+    );
     return Array.from(counts.entries())
       .map(([name, count]) => ({
         name,
         count,
-        visible: !hidden.has(name),
+        visible: !hidden.has(normalizeLeagueName(name)),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   });
@@ -190,8 +194,12 @@ export class AdminDashboardComponent implements OnInit {
     const sort = this.sortBy();
     const query = this.searchQuery().trim().toLowerCase();
 
-    const hiddenLeagues = new Set(this.adminContent.hiddenLeagues());
-    const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
+    const hiddenLeagues = new Set(
+      this.adminContent.hiddenLeagues().map((l) => normalizeLeagueName(l)),
+    );
+    const hiddenMatches = new Set(
+      this.adminContent.hiddenMatchIds().map((id) => String(id).trim()),
+    );
     const uploaded = this.adminContent.uploadedPdfs();
     const statsMap = this.analytics.statsByMatch();
 
@@ -204,7 +212,8 @@ export class AdminDashboardComponent implements OnInit {
       }
 
       const effectivelyVisible =
-        !hiddenLeagues.has(match.league) && !hiddenMatches.has(match.id);
+        !hiddenLeagues.has(normalizeLeagueName(match.league)) &&
+        !hiddenMatches.has(String(match.id).trim());
       if (vis === 'visible' && !effectivelyVisible) {
         return false;
       }
@@ -260,26 +269,31 @@ export class AdminDashboardComponent implements OnInit {
   readonly allFilteredChecked = computed(() => {
     const list = this.filteredMatches();
     if (list.length === 0) return false;
-    const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
-    return list.every((m) => !hiddenMatches.has(m.id));
+    const hiddenMatches = new Set(
+      this.adminContent.hiddenMatchIds().map((id) => String(id).trim()),
+    );
+    return list.every((m) => !hiddenMatches.has(String(m.id).trim()));
   });
 
   readonly someFilteredChecked = computed(() => {
     const list = this.filteredMatches();
     if (list.length === 0) return false;
-    const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
-    const checkedCount = list.filter((m) => !hiddenMatches.has(m.id)).length;
+    const hiddenMatches = new Set(
+      this.adminContent.hiddenMatchIds().map((id) => String(id).trim()),
+    );
+    const checkedCount = list.filter((m) => !hiddenMatches.has(String(m.id).trim())).length;
     return checkedCount > 0 && checkedCount < list.length;
   });
 
   readonly totalMatches = computed(() => this.matches().length);
-  readonly visibleMatchesCount = computed(() => {
-    const hiddenLeagues = new Set(this.adminContent.hiddenLeagues());
-    const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
-    return this.matches().filter(
-      (m) => !hiddenLeagues.has(m.league) && !hiddenMatches.has(m.id),
-    ).length;
-  });
+  readonly visibleMatchesCount = computed(
+    () =>
+      filterVisibleMatches(
+        this.matches(),
+        this.adminContent.hiddenLeagues(),
+        this.adminContent.hiddenMatchIds(),
+      ).length,
+  );
   readonly hiddenLeaguesCount = computed(
     () => this.leagueSummaries().filter((l) => !l.visible).length,
   );
@@ -335,9 +349,13 @@ export class AdminDashboardComponent implements OnInit {
     return this.adminContent.isLeagueVisible(match.league) && this.adminContent.isMatchVisible(match.id);
   }
 
-  toggleMatchVisibility(match: CricketMatch, event: Event): void {
+  async toggleMatchVisibility(match: CricketMatch, event: Event): Promise<void> {
     const checked = (event.target as HTMLInputElement).checked;
-    this.adminContent.setMatchVisibility(match.id, checked);
+    const result = await this.adminContent.setMatchVisibility(match.id, checked);
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Failed to save match visibility.');
+      return;
+    }
     this.setFeedback(
       'success',
       checked
@@ -346,11 +364,15 @@ export class AdminDashboardComponent implements OnInit {
     );
   }
 
-  toggleAllFilteredMatches(event: Event): void {
+  async toggleAllFilteredMatches(event: Event): Promise<void> {
     const checked = (event.target as HTMLInputElement).checked;
     const ids = this.filteredMatches().map((m) => m.id);
     if (ids.length === 0) return;
-    this.adminContent.setMatchesVisibility(ids, checked);
+    const result = await this.adminContent.setMatchesVisibility(ids, checked);
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Failed to save match visibility.');
+      return;
+    }
     this.setFeedback(
       'success',
       checked
@@ -359,10 +381,14 @@ export class AdminDashboardComponent implements OnInit {
     );
   }
 
-  bulkSetFiltered(visible: boolean): void {
+  async bulkSetFiltered(visible: boolean): Promise<void> {
     const ids = this.filteredMatches().map((m) => m.id);
     if (ids.length === 0) return;
-    this.adminContent.setMatchesVisibility(ids, visible);
+    const result = await this.adminContent.setMatchesVisibility(ids, visible);
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Failed to save match visibility.');
+      return;
+    }
     this.setFeedback(
       'success',
       visible
@@ -445,22 +471,34 @@ export class AdminDashboardComponent implements OnInit {
     });
   }
 
-  toggleLeague(league: string): void {
+  async toggleLeague(league: string): Promise<void> {
     const nextVisible = !this.adminContent.isLeagueVisible(league);
-    this.adminContent.setLeagueVisibility(league, nextVisible);
+    const result = await this.adminContent.setLeagueVisibility(league, nextVisible);
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Failed to save league visibility.');
+      return;
+    }
     this.setFeedback(
       'success',
       nextVisible ? `"${league}" is now visible on /reports.` : `"${league}" is now hidden from /reports.`,
     );
   }
 
-  showAllLeagues(): void {
-    this.adminContent.showAllLeagues();
+  async showAllLeagues(): Promise<void> {
+    const result = await this.adminContent.showAllLeagues();
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Failed to save league visibility.');
+      return;
+    }
     this.setFeedback('success', 'All leagues are now visible on /reports.');
   }
 
-  hideAllLeagues(): void {
-    this.adminContent.hideAllLeagues(this.leagueOptions());
+  async hideAllLeagues(): Promise<void> {
+    const result = await this.adminContent.hideAllLeagues(this.leagueOptions());
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Failed to save league visibility.');
+      return;
+    }
     this.setFeedback('success', 'All leagues are hidden from /reports.');
   }
 

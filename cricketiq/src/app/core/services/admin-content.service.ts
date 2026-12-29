@@ -1,7 +1,8 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { inject, Injectable, isDevMode, PLATFORM_ID, signal } from '@angular/core';
+import { Injectable, inject, isDevMode, PLATFORM_ID, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { normalizeLeagueName } from '../../shared/utils/match-filters.util';
 
 export interface UploadedPdfMeta {
   matchId: string;
@@ -19,6 +20,11 @@ interface SettingsResponse {
   hiddenLeagues: string[];
   hiddenMatchIds: string[];
   customPdfs: Record<string, UploadedPdfMeta>;
+}
+
+export interface VisibilitySaveResult {
+  ok: boolean;
+  error?: string;
 }
 
 const DB_NAME = 'cricketiq_admin_pdfs';
@@ -40,9 +46,12 @@ export class AdminContentService {
   readonly uploadedPdfs = signal<Record<string, UploadedPdfMeta>>({});
   readonly storageReady = signal(false);
   readonly cloudEnabled = signal(false);
+  readonly lastSyncError = signal<string | null>(null);
 
   private dbPromise: Promise<IDBDatabase> | null = null;
   private syncPromise: Promise<void> | null = null;
+  private saveQueue: Promise<VisibilitySaveResult> = Promise.resolve({ ok: true });
+  private visibilityVersion = 0;
 
   constructor() {
     if (isPlatformBrowser(this.platformId)) {
@@ -72,19 +81,38 @@ export class AdminContentService {
       return this.syncPromise;
     }
 
+    const versionAtStart = this.visibilityVersion;
     this.syncPromise = (async () => {
       try {
         const res = await firstValueFrom(this.http.get<SettingsResponse>('/api/settings'));
         if (res?.configured) {
           this.cloudEnabled.set(true);
-          this.hiddenLeagues.set(Array.isArray(res.hiddenLeagues) ? res.hiddenLeagues : []);
-          this.hiddenMatchIds.set(Array.isArray(res.hiddenMatchIds) ? res.hiddenMatchIds : []);
+          this.lastSyncError.set(null);
+
+          // Never overwrite toggles the admin changed while this GET request was in flight
+          if (this.visibilityVersion === versionAtStart) {
+            const leagues = Array.isArray(res.hiddenLeagues)
+              ? res.hiddenLeagues.map((l) => normalizeLeagueName(l)).filter(Boolean)
+              : [];
+            const matchIds = Array.isArray(res.hiddenMatchIds)
+              ? res.hiddenMatchIds.map((id) => String(id).trim()).filter(Boolean)
+              : [];
+            this.hiddenLeagues.set(Array.from(new Set(leagues)));
+            this.hiddenMatchIds.set(Array.from(new Set(matchIds)));
+            this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
+            this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
+          } else {
+            // Admin toggled while sync was running: push the newer state up to Supabase
+            void this.persistVisibilityToCloud();
+          }
+
           this.uploadedPdfs.set(res.customPdfs && typeof res.customPdfs === 'object' ? res.customPdfs : {});
         } else {
           this.cloudEnabled.set(false);
         }
       } catch (error) {
         console.error('Failed to sync settings from Supabase:', error);
+        this.lastSyncError.set('Could not load visibility settings from server.');
         this.cloudEnabled.set(false);
       } finally {
         this.storageReady.set(true);
@@ -96,51 +124,60 @@ export class AdminContentService {
   }
 
   isLeagueVisible(league: string): boolean {
-    return !this.hiddenLeagues().includes(league);
+    const normalized = normalizeLeagueName(league);
+    return !this.hiddenLeagues().some((item) => normalizeLeagueName(item) === normalized);
   }
 
   isMatchVisible(matchId: string): boolean {
-    return !this.hiddenMatchIds().includes(matchId);
+    const trimmed = String(matchId ?? '').trim();
+    return !this.hiddenMatchIds().some((item) => String(item).trim() === trimmed);
   }
 
-  setMatchVisibility(matchId: string, visible: boolean): void {
-    const current = new Set(this.hiddenMatchIds());
+  setMatchVisibility(matchId: string, visible: boolean): Promise<VisibilitySaveResult> {
+    const trimmed = String(matchId ?? '').trim();
+    const current = new Set(this.hiddenMatchIds().map((id) => String(id).trim()).filter(Boolean));
     if (visible) {
-      current.delete(matchId);
-    } else {
-      current.add(matchId);
+      current.delete(trimmed);
+    } else if (trimmed) {
+      current.add(trimmed);
     }
-    this.saveHiddenMatches(Array.from(current));
+    return this.saveHiddenMatches(Array.from(current));
   }
 
-  setMatchesVisibility(matchIds: string[], visible: boolean): void {
-    const current = new Set(this.hiddenMatchIds());
+  setMatchesVisibility(matchIds: string[], visible: boolean): Promise<VisibilitySaveResult> {
+    const current = new Set(this.hiddenMatchIds().map((id) => String(id).trim()).filter(Boolean));
     for (const id of matchIds) {
+      const trimmed = String(id ?? '').trim();
+      if (!trimmed) continue;
       if (visible) {
-        current.delete(id);
+        current.delete(trimmed);
       } else {
-        current.add(id);
+        current.add(trimmed);
       }
     }
-    this.saveHiddenMatches(Array.from(current));
+    return this.saveHiddenMatches(Array.from(current));
   }
 
-  setLeagueVisibility(league: string, visible: boolean): void {
-    const current = new Set(this.hiddenLeagues());
+  setLeagueVisibility(league: string, visible: boolean): Promise<VisibilitySaveResult> {
+    const normalized = normalizeLeagueName(league);
+    const current = new Set(this.hiddenLeagues().map((l) => normalizeLeagueName(l)).filter(Boolean));
     if (visible) {
-      current.delete(league);
-    } else {
-      current.add(league);
+      current.delete(normalized);
+    } else if (normalized) {
+      current.add(normalized);
     }
-    this.saveHiddenLeagues(Array.from(current));
+    return this.saveHiddenLeagues(Array.from(current));
   }
 
-  showAllLeagues(): void {
-    this.saveHiddenLeagues([]);
+  showAllLeagues(): Promise<VisibilitySaveResult> {
+    return this.saveHiddenLeagues([]);
   }
 
-  hideAllLeagues(leagues: string[]): void {
-    this.saveHiddenLeagues(Array.from(new Set(leagues)));
+  hideAllLeagues(leagues: string[]): Promise<VisibilitySaveResult> {
+    const normalized = Array.from(
+      new Set(leagues.map((l) => normalizeLeagueName(l)).filter(Boolean)),
+    );
+    return this.saveHiddenLeagues(normalized);
   }
 
   getPdfMeta(matchId: string): UploadedPdfMeta | null {
@@ -381,22 +418,49 @@ export class AdminContentService {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  private persistVisibilityToCloud(): void {
+  private persistVisibilityToCloud(): Promise<VisibilitySaveResult> {
     if (!this.cloudEnabled()) {
+      return Promise.resolve({ ok: true });
+    }
+
+    const payload = {
+      hiddenLeagues: [...this.hiddenLeagues()],
+      hiddenMatchIds: [...this.hiddenMatchIds()],
+    };
+
+    const runSave = async (): Promise<VisibilitySaveResult> => {
+      try {
+        await firstValueFrom(
+          this.http.put('/api/settings', payload, { withCredentials: true }),
+        );
+        this.lastSyncError.set(null);
+        return { ok: true };
+      } catch (err) {
+        console.error('Failed to save visibility settings to Supabase:', err);
+        const httpErr = err as { error?: { error?: string }; status?: number; message?: string };
+        const message =
+          httpErr?.error?.error ||
+          (httpErr?.status === 401
+            ? 'Admin session expired. Please sign in again to save visibility changes.'
+            : 'Could not save visibility changes to Supabase.');
+        this.lastSyncError.set(message);
+        return { ok: false, error: message };
+      }
+    };
+
+    this.saveQueue = this.saveQueue.then(runSave, runSave);
+    return this.saveQueue;
+  }
+
+  private mirrorLocalStorage(key: string, values: string[]): void {
+    if (!isPlatformBrowser(this.platformId)) {
       return;
     }
-    firstValueFrom(
-      this.http.put(
-        '/api/settings',
-        {
-          hiddenLeagues: this.hiddenLeagues(),
-          hiddenMatchIds: this.hiddenMatchIds(),
-        },
-        { withCredentials: true },
-      ),
-    ).catch((err) => {
-      console.error('Failed to save visibility settings to Supabase:', err);
-    });
+    try {
+      localStorage.setItem(key, JSON.stringify(values));
+    } catch (error) {
+      console.error(`Failed to persist ${key}:`, error);
+    }
   }
 
   private loadHiddenLeagues(): void {
@@ -408,27 +472,28 @@ export class AdminContentService {
       }
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        this.hiddenLeagues.set(parsed.filter((item): item is string => typeof item === 'string'));
+        const normalized = parsed
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => normalizeLeagueName(item))
+          .filter(Boolean);
+        this.hiddenLeagues.set(Array.from(new Set(normalized)));
       }
     } catch {
       this.hiddenLeagues.set([]);
     }
   }
 
-  private saveHiddenLeagues(leagues: string[]): void {
-    this.hiddenLeagues.set(leagues);
-    if (!isPlatformBrowser(this.platformId)) {
-      return;
+  private saveHiddenLeagues(leagues: string[]): Promise<VisibilitySaveResult> {
+    const normalized = Array.from(
+      new Set(leagues.map((item) => normalizeLeagueName(item)).filter(Boolean)),
+    );
+    this.visibilityVersion += 1;
+    this.hiddenLeagues.set(normalized);
+    this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, normalized);
+    if (!isPlatformBrowser(this.platformId) || !this.cloudEnabled()) {
+      return Promise.resolve({ ok: true });
     }
-    if (this.cloudEnabled()) {
-      this.persistVisibilityToCloud();
-      return;
-    }
-    try {
-      localStorage.setItem(HIDDEN_LEAGUES_KEY, JSON.stringify(leagues));
-    } catch (error) {
-      console.error('Failed to persist hidden leagues:', error);
-    }
+    return this.persistVisibilityToCloud();
   }
 
   private loadHiddenMatches(): void {
@@ -440,27 +505,28 @@ export class AdminContentService {
       }
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        this.hiddenMatchIds.set(parsed.filter((item): item is string => typeof item === 'string'));
+        const cleaned = parsed
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean);
+        this.hiddenMatchIds.set(Array.from(new Set(cleaned)));
       }
     } catch {
       this.hiddenMatchIds.set([]);
     }
   }
 
-  private saveHiddenMatches(matchIds: string[]): void {
-    this.hiddenMatchIds.set(matchIds);
-    if (!isPlatformBrowser(this.platformId)) {
-      return;
+  private saveHiddenMatches(matchIds: string[]): Promise<VisibilitySaveResult> {
+    const cleaned = Array.from(
+      new Set(matchIds.map((item) => String(item ?? '').trim()).filter(Boolean)),
+    );
+    this.visibilityVersion += 1;
+    this.hiddenMatchIds.set(cleaned);
+    this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, cleaned);
+    if (!isPlatformBrowser(this.platformId) || !this.cloudEnabled()) {
+      return Promise.resolve({ ok: true });
     }
-    if (this.cloudEnabled()) {
-      this.persistVisibilityToCloud();
-      return;
-    }
-    try {
-      localStorage.setItem(HIDDEN_MATCHES_KEY, JSON.stringify(matchIds));
-    } catch (error) {
-      console.error('Failed to persist hidden matches:', error);
-    }
+    return this.persistVisibilityToCloud();
   }
 
   private async refreshPdfMetadata(): Promise<void> {

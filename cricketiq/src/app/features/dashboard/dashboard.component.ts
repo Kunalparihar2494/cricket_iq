@@ -16,6 +16,7 @@ import {
   extractLeagueOptions,
   extractTeamOptions,
   filterMatches,
+  filterVisibleMatches,
 } from '../../shared/utils/match-filters.util';
 
 @Component({
@@ -60,13 +61,13 @@ export class DashboardComponent implements OnInit {
   readonly paymentMatch = signal<CricketMatch | null>(null);
 
   // Exclude leagues or individual matches hidden by admin
-  readonly visibleMatches = computed<CricketMatch[]>(() => {
-    const hiddenLeagues = new Set(this.adminContent.hiddenLeagues());
-    const hiddenMatches = new Set(this.adminContent.hiddenMatchIds());
-    return this.matchesSource().filter(
-      (match) => !hiddenLeagues.has(match.league) && !hiddenMatches.has(match.id),
-    );
-  });
+  readonly visibleMatches = computed<CricketMatch[]>(() =>
+    filterVisibleMatches(
+      this.matchesSource(),
+      this.adminContent.hiddenLeagues(),
+      this.adminContent.hiddenMatchIds(),
+    ),
+  );
 
   readonly availableLeagues = computed(() => extractLeagueOptions(this.visibleMatches()));
 
@@ -119,7 +120,7 @@ export class DashboardComponent implements OnInit {
         void this.handleCashfreeReturn(orderId);
       }
     } else {
-      void Promise.all([this.adminContent.syncFromServer(), this.loadLiveMatches()]).then(() => {
+      void Promise.all([this.adminContent.syncFromServer(true), this.loadLiveMatches()]).then(() => {
         if (orderId) {
           void this.handleCashfreeReturn(orderId);
         }
@@ -142,12 +143,15 @@ export class DashboardComponent implements OnInit {
 
     try {
       const apiStatus = this.toApiStatus(this.selectedStatus());
-      const liveMatches = await firstValueFrom(
-        this.matchData.fetchLiveMatches({
-          limit: 100,
-          ...(apiStatus ? { status: apiStatus } : {}),
-        }),
-      );
+      const [, liveMatches] = await Promise.all([
+        this.adminContent.syncFromServer(true),
+        firstValueFrom(
+          this.matchData.fetchLiveMatches({
+            limit: 100,
+            ...(apiStatus ? { status: apiStatus } : {}),
+          }),
+        ),
+      ]);
       if (liveMatches.length > 0) {
         this.matchesSource.set(liveMatches);
         this.dataMode.set('live');
