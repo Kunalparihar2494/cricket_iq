@@ -336,13 +336,39 @@
 
       <div class="banner-editor-grid">
         <div class="banner-fields">
+          <div class="admin-filter-field">
+            <span class="admin-filter-label">Banners to Show on Home Page</span>
+            <div class="banner-count-toggle" role="group" aria-label="Number of home banners">
+              <button
+                type="button"
+                class="count-btn"
+                [class.count-active]="bannerDraft().bannerCount === 1"
+                [attr.aria-pressed]="bannerDraft().bannerCount === 1"
+                (click)="updateBannerDraft({ bannerCount: 1 })"
+              >
+                1 Banner
+              </button>
+              <button
+                type="button"
+                class="count-btn"
+                [class.count-active]="bannerDraft().bannerCount === 2"
+                [attr.aria-pressed]="bannerDraft().bannerCount === 2"
+                (click)="updateBannerDraft({ bannerCount: 2 })"
+              >
+                2 Banners
+              </button>
+            </div>
+          </div>
+
           <label class="admin-filter-field">
-            <span class="admin-filter-label">Featured Match (TODAY'S MATCH)</span>
+            <span class="admin-filter-label">
+              {{ bannerDraft().bannerCount === 2 ? "Banner 1 Match (TODAY'S MATCH)" : "Featured Match (TODAY'S MATCH)" }}
+            </span>
             <select
               class="control-input"
               [ngModel]="bannerDraft().matchId"
               (ngModelChange)="updateBannerDraft({ matchId: $event })"
-              aria-label="Select featured match for home banner"
+              aria-label="Select featured match for home banner 1"
             >
               <option value="">Auto (First Upcoming Match)</option>
               @for (match of bannerMatchOptions(); track match.id) {
@@ -352,6 +378,25 @@
               }
             </select>
           </label>
+
+          @if (bannerDraft().bannerCount === 2) {
+            <label class="admin-filter-field">
+              <span class="admin-filter-label">Banner 2 Match (FEATURED MATCH)</span>
+              <select
+                class="control-input"
+                [ngModel]="bannerDraft().secondaryMatchId"
+                (ngModelChange)="updateBannerDraft({ secondaryMatchId: $event })"
+                aria-label="Select second featured match for home banner 2"
+              >
+                <option value="">Auto (Next Upcoming Match)</option>
+                @for (match of bannerMatchOptionsWithSecond(); track match.id) {
+                  <option [value]="match.id">
+                    {{ match.homeTeam.name }} vs {{ match.awayTeam.name }} — {{ match.league }} ({{ match.status }})
+                  </option>
+                }
+              </select>
+            </label>
+          }
 
           <label class="admin-filter-field">
             <span class="admin-filter-label">Headline</span>
@@ -394,7 +439,9 @@
         </div>
 
         <div class="banner-preview" aria-label="Live banner preview">
-          <span class="preview-tag">Live Preview</span>
+          <span class="preview-tag">
+            Live Preview &middot; {{ bannerDraft().bannerCount }} {{ bannerDraft().bannerCount === 2 ? 'Banners' : 'Banner' }}
+          </span>
           <div class="preview-headline">
             @if (bannerPreviewHeadline().prefix) {
               {{ bannerPreviewHeadline().prefix }}
@@ -405,12 +452,24 @@
             <span class="preview-strong">{{ bannerDraft().subStrong || 'Protect Your Profit.' }}</span>
             <span class="preview-brush">{{ bannerDraft().catchyLine || 'Follow Data, Not Emotions.' }}</span>
           </div>
-          <div class="preview-match-pill">
-            <span class="preview-today">TODAY'S MATCH</span>
-            @if (bannerPreviewMatch(); as pm) {
-              <span>{{ pm.homeTeam.name }} vs {{ pm.awayTeam.name }}</span>
-            } @else {
-              <span>Sydney Thunder vs Melbourne Renegades (Fallback)</span>
+          <div class="preview-match-list">
+            <div class="preview-match-pill">
+              <span class="preview-today">TODAY'S MATCH</span>
+              @if (bannerPreviewMatch(); as pm) {
+                <span>{{ pm.homeTeam.name }} vs {{ pm.awayTeam.name }}</span>
+              } @else {
+                <span>Sydney Thunder vs Melbourne Renegades (Fallback)</span>
+              }
+            </div>
+            @if (bannerDraft().bannerCount === 2) {
+              <div class="preview-match-pill preview-match-second">
+                <span class="preview-today preview-badge-blue">FEATURED MATCH</span>
+                @if (bannerPreviewSecondMatch(); as sm) {
+                  <span>{{ sm.homeTeam.name }} vs {{ sm.awayTeam.name }}</span>
+                } @else {
+                  <span>Auto-selects next upcoming match</span>
+                }
+              </div>
             }
           </div>
         </div>

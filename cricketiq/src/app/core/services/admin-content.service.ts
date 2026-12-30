@@ -17,6 +17,8 @@ interface StoredPdfRecord extends UploadedPdfMeta {
 
 export interface HomeBannerConfig {
   matchId: string;
+  bannerCount: 1 | 2;
+  secondaryMatchId: string;
   headline: string;
   subStrong: string;
   catchyLine: string;
@@ -24,6 +26,8 @@ export interface HomeBannerConfig {
 
 export const DEFAULT_HOME_BANNER: HomeBannerConfig = {
   matchId: '',
+  bannerCount: 1,
+  secondaryMatchId: '',
   headline: 'Want to Win Big?',
   subStrong: 'Protect Your Profit.',
   catchyLine: 'Follow Data, Not Emotions.',
@@ -632,6 +636,9 @@ export class AdminContentService {
     };
     return {
       matchId: typeof raw?.matchId === 'string' ? raw.matchId.trim().slice(0, 120) : '',
+      bannerCount: Number(raw?.bannerCount) === 2 ? 2 : 1,
+      secondaryMatchId:
+        typeof raw?.secondaryMatchId === 'string' ? raw.secondaryMatchId.trim().slice(0, 120) : '',
       headline: clean(raw?.headline, DEFAULT_HOME_BANNER.headline, 80),
       subStrong: clean(raw?.subStrong, DEFAULT_HOME_BANNER.subStrong, 80),
       catchyLine: clean(raw?.catchyLine, DEFAULT_HOME_BANNER.catchyLine, 120),

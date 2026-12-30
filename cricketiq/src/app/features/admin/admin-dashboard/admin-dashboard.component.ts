@@ -353,6 +353,34 @@ export class AdminDashboardComponent implements OnInit {
     return all.find((m) => m.status === 'Upcoming') ?? null;
   });
 
+  readonly bannerPreviewSecondMatch = computed<CricketMatch | null>(() => {
+    if (this.bannerDraft().bannerCount !== 2) {
+      return null;
+    }
+    const primary = this.bannerPreviewMatch();
+    const selectedSecondId = this.bannerDraft().secondaryMatchId?.trim();
+    const all = this.matches();
+    if (selectedSecondId && selectedSecondId !== primary?.id) {
+      const explicit = all.find((m) => m.id === selectedSecondId);
+      if (explicit) {
+        return explicit;
+      }
+    }
+    return all.find((m) => m.status === 'Upcoming' && m.id !== primary?.id) ?? null;
+  });
+
+  readonly bannerMatchOptionsWithSecond = computed<CricketMatch[]>(() => {
+    const options = [...this.bannerMatchOptions()];
+    const secondId = this.bannerDraft().secondaryMatchId?.trim();
+    if (secondId && !options.some((m) => m.id === secondId)) {
+      const match = this.matches().find((m) => m.id === secondId);
+      if (match) {
+        options.unshift(match);
+      }
+    }
+    return options;
+  });
+
   readonly bannerPreviewHeadline = computed<{ prefix: string; accent: string }>(() => {
     const raw = (this.bannerDraft().headline || DEFAULT_HOME_BANNER.headline).trim();
     const words = raw.split(/\s+/).filter(Boolean);

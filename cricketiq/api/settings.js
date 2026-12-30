@@ -31,6 +31,8 @@ function sanitizeLeagues(arr, maxItems = 500) {
 
 const DEFAULT_HOME_BANNER = {
   matchId: '',
+  bannerCount: 1,
+  secondaryMatchId: '',
   headline: 'Want to Win Big?',
   subStrong: 'Protect Your Profit.',
   catchyLine: 'Follow Data, Not Emotions.',
@@ -47,6 +49,9 @@ function sanitizeHomeBanner(raw) {
   };
   return {
     matchId: typeof src.matchId === 'string' ? src.matchId.trim().slice(0, 120) : '',
+    bannerCount: Number(src.bannerCount) === 2 ? 2 : 1,
+    secondaryMatchId:
+      typeof src.secondaryMatchId === 'string' ? src.secondaryMatchId.trim().slice(0, 120) : '',
     headline: cleanText(src.headline, DEFAULT_HOME_BANNER.headline, 80),
     subStrong: cleanText(src.subStrong, DEFAULT_HOME_BANNER.subStrong, 80),
     catchyLine: cleanText(src.catchyLine, DEFAULT_HOME_BANNER.catchyLine, 120),

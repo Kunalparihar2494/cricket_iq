@@ -33,7 +33,10 @@ export class HomeComponent implements OnInit {
   readonly reportPriceInr = this.cashfree.reportPriceInr;
   readonly isDownloading = signal(false);
   readonly downloadDone = signal(false);
+  readonly downloadingMatchId = signal<string | null>(null);
+  readonly downloadedMatchId = signal<string | null>(null);
   readonly downloadError = signal<string | null>(null);
+  readonly downloadErrorMatchId = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
   readonly loadedMatches = signal<CricketMatch[]>([]);
   readonly failedLogos = signal<Record<string, boolean>>({});
@@ -121,26 +124,58 @@ export class HomeComponent implements OnInit {
     return this.fallbackMatch;
   });
 
-  readonly bannerDateLabel = computed(() => {
-    const match = this.activeBannerMatch();
+  readonly bannerMatches = computed<CricketMatch[]>(() => {
+    const primary = this.activeBannerMatch();
+    if (this.bannerConfig().bannerCount !== 2) {
+      return [primary];
+    }
+
+    const loaded = this.loadedMatches();
+    const secondId = this.bannerConfig().secondaryMatchId?.trim();
+
+    if (secondId && secondId !== primary.id) {
+      const explicitSecond = loaded.find((m) => m.id === secondId);
+      if (explicitSecond) {
+        return [primary, explicitSecond];
+      }
+    }
+
+    const visibleUpcoming = filterVisibleMatches(
+      loaded,
+      this.adminContent.hiddenLeagues(),
+      this.adminContent.hiddenMatchIds(),
+      this.adminContent.allowedLeagues(),
+      this.adminContent.restrictToAllowedLeagues(),
+    ).filter((m) => m.status === 'Upcoming' && m.id !== primary.id);
+
+    if (visibleUpcoming.length > 0) {
+      return [primary, visibleUpcoming[0]];
+    }
+
+    return [primary];
+  });
+
+  readonly bannerDateLabel = computed(() => this.getMatchDateLabel(this.activeBannerMatch()));
+  readonly bannerTimeLabel = computed(() => this.getMatchTimeLabel(this.activeBannerMatch()));
+  readonly bannerVenueLabel = computed(() => this.getMatchVenueLabel(this.activeBannerMatch()));
+
+  getMatchDateLabel(match: CricketMatch): string {
     if (match.displayStartTime.includes('·')) {
       return match.displayStartTime.split('·')[0].trim();
     }
     return formatShortDateLabel(match.date);
-  });
+  }
 
-  readonly bannerTimeLabel = computed(() => {
-    const match = this.activeBannerMatch();
+  getMatchTimeLabel(match: CricketMatch): string {
     if (match.displayStartTime.includes('·')) {
       return match.displayStartTime.split('·').slice(1).join('·').trim();
     }
     return match.status;
-  });
+  }
 
-  readonly bannerVenueLabel = computed(() => {
-    const match = this.activeBannerMatch();
+  getMatchVenueLabel(match: CricketMatch): string {
     return match.venue && match.venue !== 'Venue TBD' ? match.venue : match.format + ' Match';
-  });
+  }
 
   readonly highlights = [
     {
@@ -303,21 +338,29 @@ export class HomeComponent implements OnInit {
     return Boolean(this.adminContent.getPdfMeta(matchId));
   }
 
-  isFeaturedPaid(): boolean {
-    return this.cashfree.isMatchPaid(this.activeBannerMatch().id);
+  isMatchPaid(matchId: string): boolean {
+    return this.cashfree.isMatchPaid(matchId);
   }
 
-  onFeaturedAction(): void {
-    if (this.isDownloading()) {
+  isFeaturedPaid(): boolean {
+    return this.isMatchPaid(this.activeBannerMatch().id);
+  }
+
+  onBannerAction(match: CricketMatch): void {
+    if (this.downloadingMatchId() === match.id) {
       return;
     }
     this.downloadError.set(null);
-    const match = this.activeBannerMatch();
+    this.downloadErrorMatchId.set(null);
     if (this.cashfree.isMatchPaid(match.id)) {
       void this.downloadReport(match);
     } else {
       this.paymentMatch.set(match);
     }
+  }
+
+  onFeaturedAction(): void {
+    this.onBannerAction(this.activeBannerMatch());
   }
 
   onPaymentModalClosed(): void {
@@ -337,6 +380,7 @@ export class HomeComponent implements OnInit {
         this.cashfree.markMatchPaid(targetId, orderId);
         const match =
           this.loadedMatches().find((m) => m.id === targetId) ||
+          this.bannerMatches().find((m) => m.id === targetId) ||
           (this.activeBannerMatch().id === targetId ? this.activeBannerMatch() : null);
 
         if (match) {
@@ -353,12 +397,14 @@ export class HomeComponent implements OnInit {
             this.downloadDone.set(true);
             setTimeout(() => this.downloadDone.set(false), 2600);
           } else {
+            this.downloadErrorMatchId.set(null);
             this.downloadError.set(
               'Payment verified! Your report is unlocked — click Download on the match card below.',
             );
           }
         }
       } else {
+        this.downloadErrorMatchId.set(null);
         this.downloadError.set(
           `Payment status is ${verification.orderStatus}. Please complete payment to unlock the PDF report.`,
         );
@@ -368,6 +414,7 @@ export class HomeComponent implements OnInit {
         error instanceof Error && error.message
           ? error.message
           : 'Could not verify your payment status. Please try again.';
+      this.downloadErrorMatchId.set(null);
       this.downloadError.set(message);
     } finally {
       void this.router.navigate([], {
@@ -379,12 +426,14 @@ export class HomeComponent implements OnInit {
   }
 
   async downloadReport(match: CricketMatch): Promise<void> {
-    if (this.isDownloading()) {
+    if (this.downloadingMatchId() === match.id) {
       return;
     }
 
     this.downloadError.set(null);
+    this.downloadErrorMatchId.set(null);
     this.isDownloading.set(true);
+    this.downloadingMatchId.set(match.id);
 
     try {
       const paidOrderId = this.cashfree.getPaidOrderId(match.id);
@@ -396,16 +445,26 @@ export class HomeComponent implements OnInit {
         this.analytics.recordDownload(match, paidOrderId);
       }
       this.downloadDone.set(true);
-      setTimeout(() => this.downloadDone.set(false), 2600);
+      this.downloadedMatchId.set(match.id);
+      setTimeout(() => {
+        if (this.downloadedMatchId() === match.id) {
+          this.downloadedMatchId.set(null);
+        }
+        this.downloadDone.set(false);
+      }, 2600);
     } catch (error) {
       console.error('Failed to download featured match PDF:', error);
       const message =
         error instanceof Error && error.message
           ? error.message
           : 'Could not download the PDF right now. Please try again.';
+      this.downloadErrorMatchId.set(match.id);
       this.downloadError.set(message);
     } finally {
       this.isDownloading.set(false);
+      if (this.downloadingMatchId() === match.id) {
+        this.downloadingMatchId.set(null);
+      }
     }
   }
 }
