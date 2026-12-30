@@ -476,6 +476,92 @@
       </div>
     </section>
 
+    <!-- ── Maintenance Mode (Site Down Page) ───────────────────────────── -->
+    <section class="panel-card" [class.maint-panel-on]="maintenanceDraft().enabled" aria-label="Maintenance mode settings">
+      <div class="panel-header">
+        <div>
+          <h2 class="maint-heading">
+            Maintenance Mode (Site Down Page)
+            <span class="maint-state-pill" [class.pill-on]="maintenanceDraft().enabled">
+              {{ maintenanceDraft().enabled ? 'MAINTENANCE ON' : 'SITE LIVE' }}
+            </span>
+          </h2>
+          <p>
+            Show a <strong>&ldquo;We&rsquo;ll Be Back Soon&rdquo;</strong> page to visitors during updates.
+            <strong>/admin</strong>, legal pages, and Cashfree payment returns always stay accessible.
+          </p>
+        </div>
+
+        <div class="bulk-actions">
+          <button
+            type="button"
+            class="mini-btn save-inline-btn"
+            [disabled]="isSavingVisibility()"
+            (click)="saveMaintenanceSettings()"
+          >
+            Save Text
+          </button>
+          <button
+            type="button"
+            class="mini-btn"
+            [class.mini-btn-danger]="!maintenanceDraft().enabled"
+            [class.maint-go-live-btn]="maintenanceDraft().enabled"
+            [disabled]="isSavingVisibility()"
+            (click)="toggleMaintenanceMode()"
+          >
+            {{
+              isSavingVisibility()
+                ? 'Saving...'
+                : maintenanceDraft().enabled
+                  ? 'Bring Site Back Live'
+                  : 'Put Site in Maintenance'
+            }}
+          </button>
+        </div>
+      </div>
+
+      <div class="maint-fields-grid">
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">Heading</span>
+          <input
+            type="text"
+            maxlength="80"
+            class="control-input"
+            [ngModel]="maintenanceDraft().title"
+            (ngModelChange)="updateMaintenanceDraft({ title: $event })"
+            placeholder="We'll Be Back Soon!"
+            aria-label="Maintenance page heading"
+          />
+        </label>
+
+        <label class="admin-filter-field">
+          <span class="admin-filter-label">Estimated Return (Optional)</span>
+          <input
+            type="text"
+            maxlength="80"
+            class="control-input"
+            [ngModel]="maintenanceDraft().eta"
+            (ngModelChange)="updateMaintenanceDraft({ eta: $event })"
+            placeholder="e.g. Back in ~15 minutes"
+            aria-label="Estimated return time"
+          />
+        </label>
+
+        <label class="admin-filter-field maint-message-field">
+          <span class="admin-filter-label">Message Shown to Visitors</span>
+          <input
+            type="text"
+            maxlength="260"
+            class="control-input"
+            [ngModel]="maintenanceDraft().message"
+            (ngModelChange)="updateMaintenanceDraft({ message: $event })"
+            placeholder="We're currently updating CricketIQ. Please check back shortly."
+            aria-label="Maintenance page message"
+          />
+        </label>
+      </div>
+    </section>
+
     <!-- ── Visibility DB Save Bar ──────────────────────────────────────── -->
     <div class="visibility-save-bar" [class.has-unsaved]="hasUnsavedChanges()">
       <div class="save-bar-info">

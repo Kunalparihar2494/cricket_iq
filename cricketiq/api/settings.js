@@ -58,6 +58,31 @@ function sanitizeHomeBanner(raw) {
   };
 }
 
+const DEFAULT_MAINTENANCE = {
+  enabled: false,
+  title: "We'll Be Back Soon!",
+  message:
+    "We're currently updating CricketIQ with the latest match intelligence reports. Please check back shortly.",
+  eta: '',
+};
+
+function sanitizeMaintenance(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const cleanText = (val, fallback, maxLen = 120) => {
+    if (typeof val === 'string') {
+      const trimmed = val.trim().slice(0, maxLen);
+      return trimmed || fallback;
+    }
+    return fallback;
+  };
+  return {
+    enabled: Boolean(src.enabled),
+    title: cleanText(src.title, DEFAULT_MAINTENANCE.title, 80),
+    message: cleanText(src.message, DEFAULT_MAINTENANCE.message, 260),
+    eta: typeof src.eta === 'string' ? src.eta.trim().slice(0, 80) : '',
+  };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
 
@@ -75,6 +100,7 @@ module.exports = async function handler(req, res) {
       restrictToAllowedLeagues: false,
       hiddenMatchIds: [],
       homeBanner: DEFAULT_HOME_BANNER,
+      maintenance: DEFAULT_MAINTENANCE,
       customPdfs: {},
       updatedAt: null,
     });
@@ -102,6 +128,7 @@ module.exports = async function handler(req, res) {
       const restrictToAllowedLeagues = Boolean(settingsValue.restrictToAllowedLeagues);
       const hiddenMatchIds = sanitizeStringArray(settingsValue.hiddenMatchIds);
       const homeBanner = sanitizeHomeBanner(settingsValue.homeBanner);
+      const maintenance = sanitizeMaintenance(settingsValue.maintenance);
 
       const customPdfs = {};
       if (pdfsRes.ok && Array.isArray(pdfsRes.data)) {
@@ -122,6 +149,7 @@ module.exports = async function handler(req, res) {
         restrictToAllowedLeagues,
         hiddenMatchIds,
         homeBanner,
+        maintenance,
         customPdfs,
         updatedAt: row?.updated_at || null,
       });
@@ -143,6 +171,7 @@ module.exports = async function handler(req, res) {
     const restrictToAllowedLeagues = Boolean(body.restrictToAllowedLeagues);
     const hiddenMatchIds = sanitizeStringArray(body.hiddenMatchIds);
     const homeBanner = sanitizeHomeBanner(body.homeBanner);
+    const maintenance = sanitizeMaintenance(body.maintenance);
     const now = new Date().toISOString();
 
     const saveRes = await supabaseRest('app_settings?on_conflict=key', {
@@ -158,6 +187,7 @@ module.exports = async function handler(req, res) {
           restrictToAllowedLeagues,
           hiddenMatchIds,
           homeBanner,
+          maintenance,
         },
         updated_at: now,
       },
@@ -176,6 +206,7 @@ module.exports = async function handler(req, res) {
       restrictToAllowedLeagues,
       hiddenMatchIds,
       homeBanner,
+      maintenance,
     };
 
     return res.status(200).json({
@@ -185,6 +216,7 @@ module.exports = async function handler(req, res) {
       restrictToAllowedLeagues: Boolean(savedValue.restrictToAllowedLeagues),
       hiddenMatchIds: sanitizeStringArray(savedValue.hiddenMatchIds),
       homeBanner: sanitizeHomeBanner(savedValue.homeBanner),
+      maintenance: sanitizeMaintenance(savedValue.maintenance),
       updatedAt: savedRow?.updated_at || now,
     });
   }

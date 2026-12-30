@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { catchError, map, Observable, shareReplay, throwError } from 'rxjs';
 import { LOCAL_SAMPLE_MATCHES } from '../data/local-matches.sample';
 import { BigBallMatch, BigBallMatchesResponse } from '../models/bigball-api.model';
 import { CricketMatch, MatchFormat, MatchStatusType } from '../models/match.model';
@@ -543,15 +543,34 @@ export class MatchDataService {
     return deduplicateMatches(LOCAL_SAMPLE_MATCHES.map((item) => this.mapBigBallMatch(item)));
   }
 
+  private readonly liveMatchesCache = new Map<
+    string,
+    { expiresAt: number; obs$: Observable<CricketMatch[]> }
+  >();
+  private readonly liveCacheTtlMs = 30 * 60 * 1000;
+
   fetchLiveMatches(options?: {
     league?: string;
     status?: string;
     date?: string;
     limit?: number;
   }): Observable<CricketMatch[]> {
+    const limit = options?.limit ?? 30;
+    const cacheKey = [
+      options?.league?.trim().toLowerCase() ?? '',
+      options?.status?.trim().toLowerCase() ?? '',
+      options?.date?.trim() ?? '',
+      String(limit),
+    ].join('|');
+
+    const cached = this.liveMatchesCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.obs$;
+    }
+
     let params = new HttpParams()
       .set('sport', 'cricket')
-      .set('limit', String(options?.limit ?? 30));
+      .set('limit', String(limit));
     if (options?.league) {
       params = params.set('league', options.league);
     }
@@ -562,7 +581,7 @@ export class MatchDataService {
       params = params.set('date', options.date);
     }
 
-    return this.http
+    const obs$ = this.http
       .get<BigBallMatchesResponse | BigBallMatch[]>('/api/matches', { params })
       .pipe(
         map((response) => {
@@ -570,7 +589,18 @@ export class MatchDataService {
           const mapped = items.map((item) => this.mapBigBallMatch(item));
           return deduplicateMatches(mapped);
         }),
+        catchError((error) => {
+          this.liveMatchesCache.delete(cacheKey);
+          return throwError(() => error);
+        }),
+        shareReplay({ bufferSize: 1, refCount: false }),
       );
+
+    this.liveMatchesCache.set(cacheKey, {
+      expiresAt: Date.now() + this.liveCacheTtlMs,
+      obs$,
+    });
+    return obs$;
   }
 
   private mapBigBallMatch(raw: BigBallMatch): CricketMatch {

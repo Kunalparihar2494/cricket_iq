@@ -33,6 +33,21 @@ export const DEFAULT_HOME_BANNER: HomeBannerConfig = {
   catchyLine: 'Follow Data, Not Emotions.',
 };
 
+export interface MaintenanceConfig {
+  enabled: boolean;
+  title: string;
+  message: string;
+  eta: string;
+}
+
+export const DEFAULT_MAINTENANCE: MaintenanceConfig = {
+  enabled: false,
+  title: "We'll Be Back Soon!",
+  message:
+    "We're currently updating CricketIQ with the latest match intelligence reports. Please check back shortly.",
+  eta: '',
+};
+
 interface SettingsResponse {
   configured: boolean;
   hiddenLeagues: string[];
@@ -40,6 +55,7 @@ interface SettingsResponse {
   restrictToAllowedLeagues?: boolean;
   hiddenMatchIds: string[];
   homeBanner?: Partial<HomeBannerConfig>;
+  maintenance?: Partial<MaintenanceConfig>;
   customPdfs: Record<string, UploadedPdfMeta>;
   updatedAt?: string | null;
 }
@@ -58,6 +74,7 @@ const ALLOWED_LEAGUES_KEY = 'ciq_allowed_leagues';
 const RESTRICT_LEAGUES_KEY = 'ciq_restrict_allowed_leagues';
 const HIDDEN_MATCHES_KEY = 'ciq_hidden_matches';
 const HOME_BANNER_KEY = 'ciq_home_banner';
+const MAINTENANCE_KEY = 'ciq_maintenance_mode';
 const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
 
 @Injectable({
@@ -72,6 +89,7 @@ export class AdminContentService {
   readonly restrictToAllowedLeagues = signal<boolean>(false);
   readonly hiddenMatchIds = signal<string[]>([]);
   readonly homeBanner = signal<HomeBannerConfig>({ ...DEFAULT_HOME_BANNER });
+  readonly maintenance = signal<MaintenanceConfig>({ ...DEFAULT_MAINTENANCE });
   readonly uploadedPdfs = signal<Record<string, UploadedPdfMeta>>({});
   readonly storageReady = signal(false);
   readonly cloudEnabled = signal(false);
@@ -91,6 +109,7 @@ export class AdminContentService {
       this.loadAllowedLeagues();
       this.loadHiddenMatches();
       this.loadHomeBanner();
+      this.loadMaintenance();
       void this.refreshPdfMetadata();
     }
   }
@@ -138,17 +157,20 @@ export class AdminContentService {
               ? res.hiddenMatchIds.map((id) => String(id).trim()).filter(Boolean)
               : [];
             const banner = this.normalizeBanner(res.homeBanner);
+            const maint = this.normalizeMaintenance(res.maintenance);
             this.hiddenLeagues.set(Array.from(new Set(leagues)));
             this.allowedLeagues.set(Array.from(new Set(allowed)));
             this.restrictToAllowedLeagues.set(restrict);
             this.hiddenMatchIds.set(Array.from(new Set(matchIds)));
             this.homeBanner.set(banner);
+            this.maintenance.set(maint);
             this.lastSavedAt.set(res.updatedAt || null);
             this.mirrorLocalStorage(HIDDEN_LEAGUES_KEY, this.hiddenLeagues());
             this.mirrorLocalStorage(ALLOWED_LEAGUES_KEY, this.allowedLeagues());
             this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, restrict ? '1' : '0');
             this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
             this.mirrorRawLocalStorage(HOME_BANNER_KEY, JSON.stringify(banner));
+            this.mirrorRawLocalStorage(MAINTENANCE_KEY, JSON.stringify(maint));
           } else {
             // Keep unsaved changes pending so admin clicks Save Changes (or save queue pushes)
             this.hasUnsavedChanges.set(true);
@@ -176,6 +198,16 @@ export class AdminContentService {
     this.visibilityVersion += 1;
     this.homeBanner.set(next);
     this.mirrorRawLocalStorage(HOME_BANNER_KEY, JSON.stringify(next));
+    if (!this.isLocalEnvironment()) {
+      this.hasUnsavedChanges.set(true);
+    }
+  }
+
+  setMaintenance(patch: Partial<MaintenanceConfig>): void {
+    const next = this.normalizeMaintenance({ ...this.maintenance(), ...patch });
+    this.visibilityVersion += 1;
+    this.maintenance.set(next);
+    this.mirrorRawLocalStorage(MAINTENANCE_KEY, JSON.stringify(next));
     if (!this.isLocalEnvironment()) {
       this.hasUnsavedChanges.set(true);
     }
@@ -551,6 +583,7 @@ export class AdminContentService {
     this.mirrorRawLocalStorage(RESTRICT_LEAGUES_KEY, this.restrictToAllowedLeagues() ? '1' : '0');
     this.mirrorLocalStorage(HIDDEN_MATCHES_KEY, this.hiddenMatchIds());
     this.mirrorRawLocalStorage(HOME_BANNER_KEY, JSON.stringify(this.homeBanner()));
+    this.mirrorRawLocalStorage(MAINTENANCE_KEY, JSON.stringify(this.maintenance()));
 
     if (this.isLocalEnvironment()) {
       const now = new Date().toISOString();
@@ -583,6 +616,7 @@ export class AdminContentService {
       restrictToAllowedLeagues: this.restrictToAllowedLeagues(),
       hiddenMatchIds: [...this.hiddenMatchIds()],
       homeBanner: { ...this.homeBanner() },
+      maintenance: { ...this.maintenance() },
     };
 
     const runSave = async (): Promise<VisibilitySaveResult> => {
@@ -595,6 +629,7 @@ export class AdminContentService {
             restrictToAllowedLeagues?: boolean;
             hiddenMatchIds?: string[];
             homeBanner?: Partial<HomeBannerConfig>;
+            maintenance?: Partial<MaintenanceConfig>;
             updatedAt?: string | null;
           }>('/api/settings', payload, { withCredentials: true }),
         );
@@ -602,6 +637,11 @@ export class AdminContentService {
         this.lastSyncError.set(null);
         if (saved?.homeBanner) {
           this.homeBanner.set(this.normalizeBanner(saved.homeBanner));
+        }
+        if (saved?.maintenance) {
+          const normalizedMaint = this.normalizeMaintenance(saved.maintenance);
+          this.maintenance.set(normalizedMaint);
+          this.mirrorRawLocalStorage(MAINTENANCE_KEY, JSON.stringify(normalizedMaint));
         }
         if (saved?.updatedAt) {
           this.lastSavedAt.set(saved.updatedAt);
@@ -655,6 +695,35 @@ export class AdminContentService {
       this.homeBanner.set(this.normalizeBanner(JSON.parse(raw) as Partial<HomeBannerConfig>));
     } catch {
       this.homeBanner.set({ ...DEFAULT_HOME_BANNER });
+    }
+  }
+
+  private normalizeMaintenance(raw?: Partial<MaintenanceConfig> | null): MaintenanceConfig {
+    const clean = (val: unknown, fallback: string, maxLen = 120): string => {
+      if (typeof val === 'string') {
+        const trimmed = val.trim().slice(0, maxLen);
+        return trimmed || fallback;
+      }
+      return fallback;
+    };
+    return {
+      enabled: Boolean(raw?.enabled),
+      title: clean(raw?.title, DEFAULT_MAINTENANCE.title, 80),
+      message: clean(raw?.message, DEFAULT_MAINTENANCE.message, 260),
+      eta: typeof raw?.eta === 'string' ? raw.eta.trim().slice(0, 80) : '',
+    };
+  }
+
+  private loadMaintenance(): void {
+    try {
+      const raw = localStorage.getItem(MAINTENANCE_KEY);
+      if (!raw) {
+        this.maintenance.set({ ...DEFAULT_MAINTENANCE });
+        return;
+      }
+      this.maintenance.set(this.normalizeMaintenance(JSON.parse(raw) as Partial<MaintenanceConfig>));
+    } catch {
+      this.maintenance.set({ ...DEFAULT_MAINTENANCE });
     }
   }
 

@@ -7,7 +7,9 @@ import { CricketMatch } from '../../../core/models/match.model';
 import {
   AdminContentService,
   DEFAULT_HOME_BANNER,
+  DEFAULT_MAINTENANCE,
   HomeBannerConfig,
+  MaintenanceConfig,
   UploadedPdfMeta,
 } from '../../../core/services/admin-content.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -394,8 +396,11 @@ export class AdminDashboardComponent implements OnInit {
     };
   });
 
+  readonly maintenanceDraft = signal<MaintenanceConfig>({ ...DEFAULT_MAINTENANCE });
+  readonly maintenanceDirty = signal(false);
+
   readonly hasUnsavedChanges = computed(
-    () => this.adminContent.hasUnsavedChanges() || this.bannerDirty(),
+    () => this.adminContent.hasUnsavedChanges() || this.bannerDirty() || this.maintenanceDirty(),
   );
   readonly isSavingVisibility = this.adminContent.isSavingVisibility;
   readonly lastSavedAt = this.adminContent.lastSavedAt;
@@ -407,6 +412,12 @@ export class AdminDashboardComponent implements OnInit {
       const saved = this.adminContent.homeBanner();
       if (!this.bannerDirty()) {
         this.bannerDraft.set({ ...saved });
+      }
+    });
+    effect(() => {
+      const savedMaint = this.adminContent.maintenance();
+      if (!this.maintenanceDirty()) {
+        this.maintenanceDraft.set({ ...savedMaint });
       }
     });
   }
@@ -433,6 +444,62 @@ export class AdminDashboardComponent implements OnInit {
     this.bannerDraft.set({ ...DEFAULT_HOME_BANNER });
   }
 
+  updateMaintenanceDraft(patch: Partial<MaintenanceConfig>): void {
+    this.maintenanceDirty.set(true);
+    this.maintenanceDraft.update((current) => ({ ...current, ...patch }));
+  }
+
+  async saveMaintenanceSettings(): Promise<void> {
+    if (this.isSavingVisibility()) {
+      return;
+    }
+    this.adminContent.setMaintenance(this.maintenanceDraft());
+    if (this.bannerDirty()) {
+      this.adminContent.setHomeBanner(this.bannerDraft());
+    }
+    const result = await this.adminContent.saveVisibilityToDb(this.leagueOptions());
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Could not save maintenance settings.');
+      return;
+    }
+    this.maintenanceDirty.set(false);
+    this.bannerDirty.set(false);
+    this.maintenanceDraft.set({ ...this.adminContent.maintenance() });
+    this.setFeedback(
+      'success',
+      this.adminContent.maintenance().enabled
+        ? 'Maintenance message updated (Site Down page is ON).'
+        : 'Maintenance text saved (Site is currently LIVE).',
+    );
+  }
+
+  async toggleMaintenanceMode(): Promise<void> {
+    if (this.isSavingVisibility()) {
+      return;
+    }
+    const nextEnabled = !this.maintenanceDraft().enabled;
+    const nextConfig: MaintenanceConfig = { ...this.maintenanceDraft(), enabled: nextEnabled };
+    this.maintenanceDraft.set(nextConfig);
+    this.adminContent.setMaintenance(nextConfig);
+    if (this.bannerDirty()) {
+      this.adminContent.setHomeBanner(this.bannerDraft());
+    }
+    const result = await this.adminContent.saveVisibilityToDb(this.leagueOptions());
+    if (!result.ok) {
+      this.setFeedback('error', result.error || 'Could not update maintenance mode.');
+      return;
+    }
+    this.maintenanceDirty.set(false);
+    this.bannerDirty.set(false);
+    this.maintenanceDraft.set({ ...this.adminContent.maintenance() });
+    this.setFeedback(
+      'success',
+      nextEnabled
+        ? 'Maintenance mode is now ON. Visitors see the Site Down page (/admin remains open).'
+        : 'Site is now LIVE for all visitors.',
+    );
+  }
+
   async saveVisibilityChanges(): Promise<void> {
     if (this.isSavingVisibility()) {
       return;
@@ -440,13 +507,18 @@ export class AdminDashboardComponent implements OnInit {
     if (this.bannerDirty()) {
       this.adminContent.setHomeBanner(this.bannerDraft());
     }
+    if (this.maintenanceDirty()) {
+      this.adminContent.setMaintenance(this.maintenanceDraft());
+    }
     const result = await this.adminContent.saveVisibilityToDb(this.leagueOptions());
     if (!result.ok) {
       this.setFeedback('error', result.error || 'Could not save settings to database.');
       return;
     }
     this.bannerDirty.set(false);
+    this.maintenanceDirty.set(false);
     this.bannerDraft.set({ ...this.adminContent.homeBanner() });
+    this.maintenanceDraft.set({ ...this.adminContent.maintenance() });
     const allowedCount = this.adminContent.allowedLeagues().length;
     const hiddenL = this.adminContent.hiddenLeagues().length;
     const hiddenM = this.adminContent.hiddenMatchIds().length;

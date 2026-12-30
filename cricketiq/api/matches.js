@@ -1,3 +1,5 @@
+const { getSupabaseConfig, supabaseRest } = require('./_supabase');
+
 const API_SOURCES = {
   matches: 'https://api.bigballsdata.com/v1/matches',
   cricket: 'https://api.bigballsdata.com/v1/cricket/matches',
@@ -26,6 +28,117 @@ const DEFAULT_DAYS_AFTER = 7; // 7 days ahead (9 dates total: e.g. 30 Dec -> 29 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_BRACKET_DATES = 14;
 const FETCH_BATCH_SIZE = 3;
+
+const SHARED_CACHE_KEY = 'matches_cache_v1';
+const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes (~48 refresh cycles/day max)
+const EDGE_CACHE_HEADER = 'public, s-maxage=1800, stale-while-revalidate=300';
+const STALE_RETRY_CACHE_HEADER = 'public, s-maxage=60, stale-while-revalidate=300';
+
+// Warm-instance cache + in-flight dedupe to avoid cache stampedes on cold refreshes
+const memoryCache = new Map();
+const inflightMap = new Map();
+
+function logCache(status, details) {
+  console.log(`[/api/matches] cache=${status}${details ? ` ${details}` : ''}`);
+}
+
+function trimTeam(team) {
+  if (!team || typeof team !== 'object') {
+    return { id: '', name: '', short_name: null, logo_url: null };
+  }
+  return {
+    id: team.id ?? '',
+    name: team.name ?? '',
+    short_name: team.short_name ?? null,
+    logo_url: team.logo_url ?? null,
+  };
+}
+
+function trimMatchPayload(item) {
+  if (!item || typeof item !== 'object') return item;
+  return {
+    id: item.id,
+    sport: item.sport || 'cricket',
+    league: item.league || 'Cricket',
+    home: trimTeam(item.home),
+    away: trimTeam(item.away),
+    kickoff_utc: item.kickoff_utc,
+    status: item.status,
+    score: item.score ?? null,
+    linescore: item.linescore ?? null,
+    broadcast: item.broadcast ?? null,
+    round: item.round ?? null,
+    has_odds: Boolean(item.has_odds),
+  };
+}
+
+async function readDbCache(cacheKey) {
+  if (!getSupabaseConfig()) return null;
+  try {
+    const res = await supabaseRest(
+      `app_settings?key=eq.${encodeURIComponent(cacheKey)}&select=value,updated_at&limit=1`,
+    );
+    if (!res.ok || !Array.isArray(res.data) || !res.data[0]?.value) {
+      return null;
+    }
+    const val = res.data[0].value;
+    const fetchedAt = Number(val.fetchedAt);
+    if (!Number.isFinite(fetchedAt) || !val.payload) {
+      return null;
+    }
+    return { fetchedAt, payload: val.payload, source: 'db' };
+  } catch {
+    return null;
+  }
+}
+
+async function writeDbCache(cacheKey, payload, fetchedAt) {
+  if (!getSupabaseConfig()) return;
+  try {
+    await supabaseRest('app_settings?on_conflict=key', {
+      method: 'POST',
+      headers: {
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: {
+        key: cacheKey,
+        value: { fetchedAt, payload },
+        updated_at: new Date(fetchedAt).toISOString(),
+      },
+    });
+  } catch {
+    // Non-fatal: warm-instance cache and Edge headers still protect upstream quota
+  }
+}
+
+function applyCachedResponse(res, payload, cacheLabel, cacheHeader, rawStatus, shouldFilterStatus) {
+  let out = payload;
+  if (rawStatus && VALID_STATUSES.has(rawStatus) && !shouldFilterStatus && Array.isArray(payload?.data)) {
+    const filtered = payload.data.filter(
+      (item) => String(item && item.status ? item.status : '').trim().toLowerCase() === rawStatus,
+    );
+    out = {
+      ...payload,
+      data: filtered,
+      meta: {
+        ...(payload.meta || {}),
+        totalAfterFilter: filtered.length,
+        cacheStatus: cacheLabel,
+      },
+    };
+  } else {
+    out = {
+      ...payload,
+      meta: {
+        ...(payload.meta || {}),
+        cacheStatus: cacheLabel,
+      },
+    };
+  }
+  res.setHeader('Cache-Control', cacheHeader);
+  res.setHeader('X-Matches-Cache', cacheLabel);
+  return res.status(200).json(out);
+}
 
 function getQueryParam(query, key) {
   const value = query && query[key];
@@ -294,109 +407,201 @@ module.exports = async function handler(req, res) {
       const rolling = getRollingDateBracket();
       const from = rawFrom && ISO_DATE_RE.test(rawFrom) ? rawFrom : rolling.from;
       const to = rawTo && ISO_DATE_RE.test(rawTo) ? rawTo : rolling.to;
-      const bracketDates = buildDateRange(from, to);
+      const isDefaultBracketRequest =
+        sourceKey === 'matches' &&
+        applyFeaturedFocus &&
+        !league &&
+        !rawFrom &&
+        !rawTo &&
+        (!rawStatus || rawStatus === 'scheduled');
 
-      const perDayLimit = Math.min(Math.max(limit, 100), 100);
+      let staleSnapshot = null;
+      if (isDefaultBracketRequest) {
+        const now = Date.now();
+        const mem = memoryCache.get(SHARED_CACHE_KEY);
+        if (mem) {
+          const sameDay = mem.payload?.meta?.dateBracket?.today === rolling.today;
+          if (sameDay && now - mem.fetchedAt < CACHE_TTL_MS) {
+            logCache('HIT-MEMORY', `age=${Math.round((now - mem.fetchedAt) / 1000)}s count=${mem.payload.data?.length ?? 0}`);
+            return applyCachedResponse(res, mem.payload, 'HIT-MEMORY', EDGE_CACHE_HEADER, rawStatus, false);
+          }
+          staleSnapshot = mem;
+        }
 
-      // Fetch dedicated India Men + India Women feeds in parallel with per-day schedule
-      // so none of these matches can ever be pushed out by busy domestic ODI schedules.
-      const [indiaMenResult, indiaWomenResult, perDayResult] = await Promise.all([
-        applyFeaturedFocus ? fetchTeamMatches(TEAM_IDS.indiaMen, apiKey) : Promise.resolve(null),
-        applyFeaturedFocus ? fetchTeamMatches(TEAM_IDS.indiaWomen, apiKey) : Promise.resolve(null),
-        fetchPerDay(
-          baseUrl,
-          sourceKey,
-          bracketDates,
-          {
-            perDayLimit,
+        const dbEntry = await readDbCache(SHARED_CACHE_KEY);
+        if (dbEntry) {
+          const sameDay = dbEntry.payload?.meta?.dateBracket?.today === rolling.today;
+          memoryCache.set(SHARED_CACHE_KEY, dbEntry);
+          if (sameDay && now - dbEntry.fetchedAt < CACHE_TTL_MS) {
+            logCache('HIT-DB', `age=${Math.round((now - dbEntry.fetchedAt) / 1000)}s count=${dbEntry.payload.data?.length ?? 0}`);
+            return applyCachedResponse(res, dbEntry.payload, 'HIT-DB', EDGE_CACHE_HEADER, rawStatus, false);
+          }
+          if (!staleSnapshot || dbEntry.fetchedAt > staleSnapshot.fetchedAt) {
+            staleSnapshot = dbEntry;
+          }
+        }
+      }
+
+      const fetchBracketFresh = async () => {
+        const bracketDates = buildDateRange(from, to);
+        const perDayLimit = Math.min(Math.max(limit, 100), 100);
+        const upstreamCalls = bracketDates.length + (applyFeaturedFocus ? 2 : 0);
+
+        // Fetch dedicated India Men + India Women feeds in parallel with per-day schedule
+        // so none of these matches can ever be pushed out by busy domestic ODI schedules.
+        const [indiaMenResult, indiaWomenResult, perDayResult] = await Promise.all([
+          applyFeaturedFocus ? fetchTeamMatches(TEAM_IDS.indiaMen, apiKey) : Promise.resolve(null),
+          applyFeaturedFocus ? fetchTeamMatches(TEAM_IDS.indiaWomen, apiKey) : Promise.resolve(null),
+          fetchPerDay(
+            baseUrl,
+            sourceKey,
+            bracketDates,
+            {
+              perDayLimit,
+              league,
+              forwardStatus: shouldForwardStatus ? rawStatus : undefined,
+            },
+            apiKey,
+          ),
+        ]);
+
+        const collected = [...perDayResult.collected];
+        if (indiaMenResult?.ok) {
+          collected.push(...indiaMenResult.items);
+        }
+        if (indiaWomenResult?.ok) {
+          collected.push(...indiaWomenResult.items);
+        }
+
+        let items = dedupeById(collected);
+        let fetchMode = 'per-day';
+        let effectiveMeta = perDayResult.baseMeta;
+        let totalUpstreamCalls = upstreamCalls;
+
+        // Fallback to the single upcoming feed call if every per-day call failed
+        if (perDayResult.succeededDays === 0) {
+          const singleUrl = buildUpstreamUrl(baseUrl, sourceKey, {
+            limit: Math.min(limit, 100),
             league,
-            forwardStatus: shouldForwardStatus ? rawStatus : undefined,
+            status: shouldForwardStatus ? rawStatus : undefined,
+          });
+          totalUpstreamCalls += 1;
+          const fallbackResp = await fetchJson(singleUrl, apiKey);
+          if (!fallbackResp.ok && items.length === 0) {
+            return { ok: false, status: fallbackResp.status, body: fallbackResp.body, upstreamCalls: totalUpstreamCalls };
+          }
+          if (fallbackResp.ok) {
+            const extracted = extractMatchesArray(fallbackResp.body);
+            items = dedupeById([...items, ...extracted.items]);
+            effectiveMeta = extracted.baseMeta;
+          }
+          fetchMode = 'single-fallback';
+        }
+
+        let filtered = filterByDateRange(items, from, to);
+        if (applyFeaturedFocus) {
+          filtered = filtered.filter(isFeaturedMatch);
+        }
+        // Cache all statuses in the default bracket so ?status=scheduled reuses the exact same snapshot
+        if (!isDefaultBracketRequest && rawStatus && VALID_STATUSES.has(rawStatus) && !shouldForwardStatus) {
+          filtered = filtered.filter(
+            (item) => String(item && item.status ? item.status : '').trim().toLowerCase() === rawStatus,
+          );
+        }
+
+        const trimmed = filtered.map(trimMatchPayload);
+        const now = Date.now();
+        const payload = {
+          data: trimmed,
+          meta: {
+            source: effectiveMeta.source || 'stored',
+            fetchMode,
+            focus: applyFeaturedFocus ? 'featured' : 'all',
+            focusTargets: applyFeaturedFocus
+              ? ['Big Bash League', 'India (Men)', 'India Women']
+              : undefined,
+            daysRequested: bracketDates.length,
+            daysSucceeded: perDayResult.succeededDays,
+            failedDays: perDayResult.failedDays,
+            dateBracket: {
+              today: rolling.today,
+              from,
+              to,
+              timeZone: BRACKET_TIME_ZONE,
+              daysBefore: DEFAULT_DAYS_BEFORE,
+              daysAfter: DEFAULT_DAYS_AFTER,
+            },
+            totalBeforeFilter: items.length,
+            totalAfterFilter: trimmed.length,
+            cachedAt: new Date(now).toISOString(),
+            cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000),
           },
-          apiKey,
-        ),
-      ]);
+          error: null,
+        };
 
-      const collected = [...perDayResult.collected];
-      if (indiaMenResult?.ok) {
-        collected.push(...indiaMenResult.items);
+        return { ok: true, status: 200, payload, fetchedAt: now, upstreamCalls: totalUpstreamCalls };
+      };
+
+      const freshResult = isDefaultBracketRequest
+        ? await (async () => {
+            if (!inflightMap.has(SHARED_CACHE_KEY)) {
+              inflightMap.set(
+                SHARED_CACHE_KEY,
+                fetchBracketFresh().finally(() => inflightMap.delete(SHARED_CACHE_KEY)),
+              );
+            }
+            return inflightMap.get(SHARED_CACHE_KEY);
+          })()
+        : await fetchBracketFresh();
+
+      if (!freshResult.ok) {
+        if (staleSnapshot?.payload) {
+          const ageSec = Math.round((Date.now() - staleSnapshot.fetchedAt) / 1000);
+          logCache(
+            'STALE-FALLBACK',
+            `source=${staleSnapshot.source || 'memory'} age=${ageSec}s upstreamStatus=${freshResult.status} count=${staleSnapshot.payload.data?.length ?? 0}`,
+          );
+          return applyCachedResponse(
+            res,
+            staleSnapshot.payload,
+            'STALE-FALLBACK',
+            STALE_RETRY_CACHE_HEADER,
+            rawStatus,
+            false,
+          );
+        }
+        logCache('MISS-ERROR', `upstreamStatus=${freshResult.status} upstreamCalls=${freshResult.upstreamCalls}`);
+        return res.status(freshResult.status).json(freshResult.body);
       }
-      if (indiaWomenResult?.ok) {
-        collected.push(...indiaWomenResult.items);
-      }
 
-      let items = dedupeById(collected);
-      let fetchMode = 'per-day';
-      let effectiveMeta = perDayResult.baseMeta;
-
-      // Fallback to the single upcoming feed call if every per-day call failed
-      if (perDayResult.succeededDays === 0) {
-        const singleUrl = buildUpstreamUrl(baseUrl, sourceKey, {
-          limit: Math.min(limit, 100),
-          league,
-          status: shouldForwardStatus ? rawStatus : undefined,
+      if (isDefaultBracketRequest) {
+        memoryCache.set(SHARED_CACHE_KEY, {
+          fetchedAt: freshResult.fetchedAt,
+          payload: freshResult.payload,
+          source: 'memory',
         });
-        const fallbackResp = await fetchJson(singleUrl, apiKey);
-        if (!fallbackResp.ok && items.length === 0) {
-          return res.status(fallbackResp.status).json(fallbackResp.body);
-        }
-        if (fallbackResp.ok) {
-          const extracted = extractMatchesArray(fallbackResp.body);
-          items = dedupeById([...items, ...extracted.items]);
-          effectiveMeta = extracted.baseMeta;
-        }
-        fetchMode = 'single-fallback';
+        await writeDbCache(SHARED_CACHE_KEY, freshResult.payload, freshResult.fetchedAt);
       }
 
-      let filtered = filterByDateRange(items, from, to);
-      if (applyFeaturedFocus) {
-        filtered = filtered.filter(isFeaturedMatch);
-      }
-      if (rawStatus && VALID_STATUSES.has(rawStatus) && !shouldForwardStatus) {
-        filtered = filtered.filter(
-          (item) => String(item && item.status ? item.status : '').trim().toLowerCase() === rawStatus,
-        );
-      }
+      logCache(
+        'MISS-UPSTREAM',
+        `upstreamCalls=${freshResult.upstreamCalls} count=${freshResult.payload.data.length} shared=${isDefaultBracketRequest}`,
+      );
+      return applyCachedResponse(
+        res,
+        freshResult.payload,
+        'MISS-UPSTREAM',
+        EDGE_CACHE_HEADER,
+        rawStatus,
+        !isDefaultBracketRequest,
+      );
+    }
 
-      res.setHeader('Cache-Control', 's-maxage=120, stale-while-revalidate=300');
-      return res.status(200).json({
-        data: filtered,
-        meta: {
-          ...effectiveMeta,
-          fetchMode,
-          focus: applyFeaturedFocus ? 'featured' : 'all',
-          focusTargets: applyFeaturedFocus
-            ? ['Big Bash League', 'India (Men)', 'India Women']
-            : undefined,
-          teamFeeds: applyFeaturedFocus
-            ? {
-                indiaMen: {
-                  ok: Boolean(indiaMenResult?.ok),
-                  status: indiaMenResult?.status ?? 0,
-                  count: indiaMenResult?.items.length ?? 0,
-                },
-                indiaWomen: {
-                  ok: Boolean(indiaWomenResult?.ok),
-                  status: indiaWomenResult?.status ?? 0,
-                  count: indiaWomenResult?.items.length ?? 0,
-                },
-              }
-            : undefined,
-          daysRequested: bracketDates.length,
-          daysSucceeded: perDayResult.succeededDays,
-          failedDays: perDayResult.failedDays,
-          dateBracket: {
-            today: rolling.today,
-            from,
-            to,
-            timeZone: BRACKET_TIME_ZONE,
-            daysBefore: DEFAULT_DAYS_BEFORE,
-            daysAfter: DEFAULT_DAYS_AFTER,
-          },
-          totalBeforeFilter: items.length,
-          totalAfterFilter: filtered.length,
-        },
-        error: null,
-      });
+    const singleKey = `single:${sourceKey}:${league || ''}:${date || ''}:${shouldForwardStatus ? rawStatus : ''}:${limit}`;
+    const singleMem = memoryCache.get(singleKey);
+    if (singleMem && Date.now() - singleMem.fetchedAt < CACHE_TTL_MS) {
+      logCache('HIT-MEMORY', `mode=single age=${Math.round((Date.now() - singleMem.fetchedAt) / 1000)}s count=${singleMem.payload.data?.length ?? 0}`);
+      return applyCachedResponse(res, singleMem.payload, 'HIT-MEMORY', EDGE_CACHE_HEADER, undefined, true);
     }
 
     const singleUrl = buildUpstreamUrl(baseUrl, sourceKey, {
@@ -407,13 +612,36 @@ module.exports = async function handler(req, res) {
     });
     const resp = await fetchJson(singleUrl, apiKey);
     if (!resp.ok) {
+      if (singleMem?.payload) {
+        logCache('STALE-FALLBACK', `mode=single upstreamStatus=${resp.status} count=${singleMem.payload.data?.length ?? 0}`);
+        return applyCachedResponse(res, singleMem.payload, 'STALE-FALLBACK', STALE_RETRY_CACHE_HEADER, undefined, true);
+      }
+      logCache('MISS-ERROR', `mode=single upstreamStatus=${resp.status}`);
       return res.status(resp.status).json(resp.body);
     }
 
-    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
-    return res.status(200).json(resp.body);
+    const extracted = extractMatchesArray(resp.body);
+    const trimmed = extracted.items.map(trimMatchPayload);
+    const singlePayload = {
+      data: trimmed,
+      meta: {
+        ...extracted.baseMeta,
+        totalAfterFilter: trimmed.length,
+        cachedAt: new Date().toISOString(),
+        cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000),
+      },
+      error: null,
+    };
+    memoryCache.set(singleKey, { fetchedAt: Date.now(), payload: singlePayload, source: 'memory' });
+    logCache('MISS-UPSTREAM', `mode=single upstreamCalls=1 count=${trimmed.length}`);
+    return applyCachedResponse(res, singlePayload, 'MISS-UPSTREAM', EDGE_CACHE_HEADER, undefined, true);
   } catch (error) {
     console.error('BigBallSports API error:', error);
+    const fallback = memoryCache.get(SHARED_CACHE_KEY);
+    if (fallback?.payload) {
+      logCache('STALE-FALLBACK', `source=memory error=exception count=${fallback.payload.data?.length ?? 0}`);
+      return applyCachedResponse(res, fallback.payload, 'STALE-FALLBACK', STALE_RETRY_CACHE_HEADER, undefined, true);
+    }
     return res.status(502).json({
       data: [],
       error: 'Failed to fetch cricket matches from BigBallSports API',
