@@ -1,6 +1,12 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable, isDevMode, PLATFORM_ID, signal } from '@angular/core';
+import {
+  inject,
+  Injectable,
+  isDevMode,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 export interface AdminUser {
@@ -61,10 +67,16 @@ export class AuthService {
 
     try {
       const response = await firstValueFrom(
-        this.http.get<AuthResponse>('/api/admin-auth?action=session', { withCredentials: true }),
+        this.http.get<AuthResponse>('/api/admin-auth?action=session', {
+          withCredentials: true,
+        }),
       );
       if (response.authenticated && response.user) {
-        this.user.set({ username: response.user.username, role: 'admin', mode: 'live' });
+        this.user.set({
+          username: response.user.username,
+          role: 'admin',
+          mode: 'live',
+        });
         this.checked.set(true);
         return true;
       }
@@ -77,7 +89,10 @@ export class AuthService {
     return false;
   }
 
-  async login(username: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  async login(
+    username: string,
+    password: string,
+  ): Promise<{ ok: boolean; error?: string }> {
     const cleanUser = username.trim();
     if (!cleanUser || !password) {
       return { ok: false, error: 'Please enter both username and password.' };
@@ -103,11 +118,18 @@ export class AuthService {
         ),
       );
       if (response.authenticated && response.user) {
-        this.user.set({ username: response.user.username, role: 'admin', mode: 'live' });
+        this.user.set({
+          username: response.user.username,
+          role: 'admin',
+          mode: 'live',
+        });
         this.checked.set(true);
         return { ok: true };
       }
-      return { ok: false, error: response.error || 'Invalid admin username or password.' };
+      return {
+        ok: false,
+        error: response.error || 'Invalid admin username or password.',
+      };
     } catch (err: unknown) {
       const httpErr = err as { error?: { error?: string } };
       return {
@@ -130,7 +152,11 @@ export class AuthService {
 
     try {
       await firstValueFrom(
-        this.http.post('/api/admin-auth?action=logout', {}, { withCredentials: true }),
+        this.http.post(
+          '/api/admin-auth?action=logout',
+          {},
+          { withCredentials: true },
+        ),
       );
     } finally {
       this.user.set(null);

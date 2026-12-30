@@ -21,7 +21,10 @@ module.exports = async function handler(req, res) {
   const signature = req.headers['x-webhook-signature'];
   const timestamp = req.headers['x-webhook-timestamp'];
 
-  if (secretKey && !verifyCashfreeSignature(rawBody, timestamp, signature, secretKey)) {
+  if (!secretKey) {
+    return res.status(500).json({ error: 'Webhook secret is not configured.' });
+  }
+  if (!verifyCashfreeSignature(rawBody, timestamp, signature, secretKey)) {
     return res.status(401).json({ error: 'Invalid webhook signature.' });
   }
 

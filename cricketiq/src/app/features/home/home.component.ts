@@ -299,12 +299,18 @@ export class HomeComponent implements OnInit {
       if (!servedCustom) {
         await this.pdfExport.downloadMatchPdf(match);
       }
-      this.analytics.recordDownload(match, paidOrderId);
+      if (this.cashfree.isLocalEnvironment()) {
+        this.analytics.recordDownload(match, paidOrderId);
+      }
       this.downloadDone.set(true);
       setTimeout(() => this.downloadDone.set(false), 2600);
     } catch (error) {
       console.error('Failed to download featured match PDF:', error);
-      this.downloadError.set('Could not generate the PDF right now. Please try again.');
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not download the PDF right now. Please try again.';
+      this.downloadError.set(message);
     } finally {
       this.isDownloading.set(false);
     }

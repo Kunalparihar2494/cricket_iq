@@ -77,11 +77,17 @@ module.exports = async function handler(req, res) {
   if (req.method === 'POST' && action === 'confirm') {
     const body = await readJsonBody(req);
     const matchId = typeof body.matchId === 'string' ? body.matchId.trim() : '';
+    const expectedPath = `matches/${sanitizeSegment(matchId)}.pdf`;
     const fileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 180) : 'report.pdf';
     const fileSize = Number(body.fileSize) || 0;
     const storagePath = typeof body.storagePath === 'string' ? body.storagePath.trim() : '';
 
-    if (!matchId || !storagePath.startsWith('matches/')) {
+    if (
+      !matchId ||
+      !fileName.toLowerCase().endsWith('.pdf') ||
+      storagePath.includes('..') ||
+      storagePath !== expectedPath
+    ) {
       return res.status(400).json({ error: 'Invalid PDF metadata.' });
     }
 

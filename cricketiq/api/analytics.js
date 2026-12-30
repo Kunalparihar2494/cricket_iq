@@ -19,39 +19,11 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  // Public: record a PDF download event
+  // Public POST is disabled because authorized downloads are recorded server-side
+  // in api/pdf-download.js (prevents spam and download-cap exhaustion DoS).
   if (req.method === 'POST') {
-    const body = await readJsonBody(req);
-    const matchId = typeof body.matchId === 'string' ? body.matchId.trim().slice(0, 100) : '';
-    const matchTitle =
-      typeof body.matchTitle === 'string' ? body.matchTitle.trim().slice(0, 140) : 'Cricket Match';
-    const league = typeof body.league === 'string' ? body.league.trim().slice(0, 100) : 'CRICKET';
-    const format = typeof body.format === 'string' ? body.format.trim().slice(0, 20) : 'T20';
-    const orderId =
-      typeof body.orderId === 'string' && body.orderId.trim()
-        ? body.orderId.trim().slice(0, 80)
-        : null;
-
-    if (!matchId) {
-      return res.status(400).json({ error: 'Missing matchId.' });
-    }
-
-    const insertRes = await supabaseRest('report_downloads', {
-      method: 'POST',
-      body: {
-        match_id: matchId,
-        match_title: matchTitle,
-        league,
-        format,
-        order_id: orderId,
-      },
-    });
-
-    if (!insertRes.ok) {
-      return res.status(insertRes.status || 502).json({ error: insertRes.error });
-    }
-
-    return res.status(201).json({ ok: true });
+    res.setHeader('Allow', 'GET, DELETE');
+    return res.status(405).json({ error: 'Method not allowed. Downloads are recorded server-side.' });
   }
 
   // Admin-only: read aggregated downloads, paid orders & revenue across all visitors

@@ -654,9 +654,14 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   async downloadUploadedPdf(match: CricketMatch): Promise<void> {
-    const ok = await this.adminContent.downloadCustomPdf(match.id, undefined, true);
-    if (!ok) {
-      this.setFeedback('error', 'Could not read stored PDF file.');
+    try {
+      const ok = await this.adminContent.downloadCustomPdf(match.id, undefined, true);
+      if (!ok) {
+        this.setFeedback('error', 'Could not read stored PDF file.');
+      }
+    } catch (error) {
+      const message = error instanceof Error && error.message ? error.message : 'Could not read stored PDF file.';
+      this.setFeedback('error', message);
     }
   }
 

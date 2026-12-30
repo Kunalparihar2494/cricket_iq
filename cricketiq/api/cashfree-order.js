@@ -59,15 +59,34 @@ function normalizePhone(rawPhone) {
   return digits;
 }
 
-function getOrigin(req) {
-  const protoHeader = req.headers['x-forwarded-proto'];
-  const proto = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : 'https';
-  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host;
-  const host = typeof hostHeader === 'string' ? hostHeader.split(',')[0].trim() : '';
-  if (!host) {
-    return 'https://www.cricverse365.com';
+const ALLOWED_HOSTS = new Set([
+  'www.cricverse365.com',
+  'cricverse365.com',
+  'cricketiq-cricketiq.vercel.app',
+]);
+
+function getAllowedHosts() {
+  const hosts = new Set(ALLOWED_HOSTS);
+  if (process.env.VERCEL_URL) {
+    hosts.add(process.env.VERCEL_URL.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0]);
   }
-  return `${proto}://${host}`;
+  if (process.env.PUBLIC_SITE_URL) {
+    try {
+      hosts.add(new URL(process.env.PUBLIC_SITE_URL.trim()).host.toLowerCase());
+    } catch {
+      // Ignore malformed env var
+    }
+  }
+  return hosts;
+}
+
+function getOrigin(req) {
+  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host;
+  const host = typeof hostHeader === 'string' ? hostHeader.split(',')[0].trim().toLowerCase() : '';
+  if (host && getAllowedHosts().has(host)) {
+    return `https://${host}`;
+  }
+  return 'https://www.cricverse365.com';
 }
 
 module.exports = async function handler(req, res) {
@@ -104,28 +123,33 @@ module.exports = async function handler(req, res) {
   if (!/^[6-9]\d{9}$/.test(customerPhone)) {
     return res.status(400).json({ error: 'Please enter a valid 10-digit Indian mobile number.' });
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customerEmail)) {
+  if (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customerEmail)) {
     return res.status(400).json({ error: 'Please enter a valid email address.' });
   }
 
   const randomSuffix = crypto.randomBytes(4).toString('hex');
   const orderId = `ciq_${Date.now()}_${randomSuffix}`;
-  const customerId = `cust_${crypto.createHash('sha256').update(customerEmail.toLowerCase()).digest('hex').slice(0, 16)}`;
+  const customerSeed = customerEmail ? customerEmail.toLowerCase() : customerPhone;
+  const customerId = `cust_${crypto.createHash('sha256').update(customerSeed).digest('hex').slice(0, 16)}`;
 
   const origin = getOrigin(req);
   const returnUrl = `${origin}${returnPath}?cf_order_id=${encodeURIComponent(orderId)}`;
   const notifyUrl = `${origin}/api/cashfree-webhook`;
 
+  const customerDetails = {
+    customer_id: customerId,
+    customer_name: customerName,
+    customer_phone: customerPhone,
+  };
+  if (customerEmail) {
+    customerDetails.customer_email = customerEmail;
+  }
+
   const payload = {
     order_id: orderId,
     order_amount: amount,
     order_currency: 'INR',
-    customer_details: {
-      customer_id: customerId,
-      customer_name: customerName,
-      customer_email: customerEmail,
-      customer_phone: customerPhone,
-    },
+    customer_details: customerDetails,
     order_meta: {
       return_url: returnUrl,
       notify_url: notifyUrl,
@@ -184,7 +208,7 @@ module.exports = async function handler(req, res) {
           status: 'ACTIVE',
           customer_name: customerName,
           customer_phone: customerPhone,
-          customer_email: customerEmail,
+          customer_email: customerEmail || null,
         },
       });
     }

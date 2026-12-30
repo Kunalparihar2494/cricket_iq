@@ -439,40 +439,58 @@ export class AdminContentService {
       return false;
     }
 
-    if (this.cloudEnabled()) {
-      try {
-        const url = isAdmin ? '/api/pdf-admin' : '/api/pdf-download';
-        let params = new HttpParams().set('matchId', matchId);
-        if (isAdmin) {
-          params = params.set('action', 'download');
-        } else if (orderId) {
-          params = params.set('order_id', orderId);
-        }
+    if (!this.isLocalEnvironment() || this.cloudEnabled()) {
+      const url = isAdmin ? '/api/pdf-admin' : '/api/pdf-download';
+      let params = new HttpParams().set('matchId', matchId);
+      if (isAdmin) {
+        params = params.set('action', 'download');
+      } else if (orderId) {
+        params = params.set('order_id', orderId);
+      }
 
-        const res = await firstValueFrom(
-          this.http.get<{ hasCustomPdf?: boolean; url?: string; fileName?: string }>(url, {
+      let res: { hasCustomPdf?: boolean; authorized?: boolean; url?: string; fileName?: string };
+      try {
+        res = await firstValueFrom(
+          this.http.get<{
+            hasCustomPdf?: boolean;
+            authorized?: boolean;
+            url?: string;
+            fileName?: string;
+          }>(url, {
             params,
             withCredentials: isAdmin,
           }),
         );
-
-        if (!res?.url) {
-          return false;
-        }
-
-        const anchor = document.createElement('a');
-        anchor.href = res.url;
-        anchor.target = '_blank';
-        anchor.rel = 'noopener';
-        anchor.download = res.fileName || `${matchId}.pdf`;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        return true;
       } catch (error) {
-        console.error('Failed to fetch signed PDF URL:', error);
+        console.error('PDF authorization/download failed:', error);
+        const httpErr = error as { status?: number; error?: { error?: string }; message?: string };
+        const message =
+          httpErr?.error?.error ||
+          (httpErr?.status === 403
+            ? 'A verified paid order is required to download this report.'
+            : httpErr?.status === 429
+              ? 'Download limit reached for this paid order. Contact support if you need help.'
+              : 'Unable to verify report download right now. Please try again.');
+        throw new Error(message);
+      }
+
+      if (!isAdmin && !res?.authorized) {
+        throw new Error('A verified paid order is required to download this report.');
+      }
+
+      if (!res?.url) {
         return false;
       }
+
+      const anchor = document.createElement('a');
+      anchor.href = res.url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener';
+      anchor.download = res.fileName || `${matchId}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      return true;
     }
 
     try {

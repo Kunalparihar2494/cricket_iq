@@ -28,7 +28,7 @@ function parseCookies(headerValue) {
 }
 
 function verifyAdminRequest(req) {
-  const secret = process.env.ADMIN_SESSION_SECRET || process.env.BIGBALLS_API_KEY || '';
+  const secret = (process.env.ADMIN_SESSION_SECRET || '').trim();
   if (!secret) {
     return null;
   }

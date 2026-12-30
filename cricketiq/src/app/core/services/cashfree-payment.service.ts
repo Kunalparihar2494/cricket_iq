@@ -9,7 +9,7 @@ export interface CashfreeOrderRequest {
   league?: string;
   format?: string;
   customerPhone: string;
-  customerEmail: string;
+  customerEmail?: string;
   customerName?: string;
   returnPath: '/' | '/reports';
 }

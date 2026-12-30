@@ -271,7 +271,9 @@ export class DashboardComponent implements OnInit {
       if (!servedCustom) {
         await this.pdfExport.downloadMatchPdf(match);
       }
-      this.analytics.recordDownload(match, paidOrderId);
+      if (this.isLocalEnvironment()) {
+        this.analytics.recordDownload(match, paidOrderId);
+      }
       this.downloadedId.set(match.id);
       setTimeout(() => {
         if (this.downloadedId() === match.id) {
@@ -279,8 +281,12 @@ export class DashboardComponent implements OnInit {
         }
       }, 2200);
     } catch (error) {
-      console.error('Failed to generate match PDF:', error);
-      this.downloadError.set('Unable to generate PDF for this match. Please try again.');
+      console.error('Failed to download match PDF:', error);
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Unable to download PDF for this match. Please try again.';
+      this.downloadError.set(message);
     } finally {
       this.downloadingId.set(null);
     }

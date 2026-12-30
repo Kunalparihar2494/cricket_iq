@@ -118,7 +118,11 @@ export class PaymentModalComponent {
   }
 
   get emailValid(): boolean {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(this.customerEmail().trim());
+    const trimmed = this.customerEmail().trim();
+    if (!trimmed) {
+      return true;
+    }
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
   }
 
   get showPhoneError(): boolean {
@@ -246,7 +250,7 @@ export class PaymentModalComponent {
         league: currentMatch.league,
         format: currentMatch.format,
         customerPhone: cleanPhone,
-        customerEmail: cleanEmail,
+        customerEmail: cleanEmail || undefined,
         customerName: cleanName || undefined,
         returnPath: this.returnPath(),
       });

@@ -85,7 +85,7 @@
 
         <div class="field-group">
           <label for="cf-email" class="field-label">
-            Email for Receipt <span class="required-mark" aria-hidden="true">*</span>
+            Email for Receipt <span class="optional-tag">(Optional)</span>
           </label>
           <input
             id="cf-email"
@@ -93,7 +93,6 @@
             type="email"
             autocomplete="email"
             placeholder="you@example.com"
-            required
             [disabled]="isBusy"
             [ngModel]="customerEmail()"
             (ngModelChange)="customerEmail.set($event)"
