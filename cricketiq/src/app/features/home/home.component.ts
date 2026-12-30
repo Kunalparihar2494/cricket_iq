@@ -51,7 +51,7 @@ export class HomeComponent implements OnInit {
     displayStartTime: '27 Dec 2026 · 1:45 PM IST',
     status: 'Upcoming',
     isLive: false,
-    note: 'Full pre-match intelligence: session trends, powerplay matchups, venue bias & key numbers.',
+    note: 'Full pre-match intelligence: phase-by-phase trends, powerplay matchups, venue bias & key numbers.',
     homeTeam: {
       name: 'Sydney Thunder',
       shortName: 'THU',
@@ -179,8 +179,8 @@ export class HomeComponent implements OnInit {
 
   readonly highlights = [
     {
-      label: 'Session Analysis',
-      detail: '6, 10, 15 & 20-over scoring bands backed by multi-season data.',
+      label: 'Phase-by-Phase Analysis',
+      detail: '6, 10, 15 & 20-over run-rate curves backed by multi-season data.',
       icon: 'bars',
     },
     {
@@ -231,9 +231,9 @@ export class HomeComponent implements OnInit {
   ];
 
   readonly stats = [
-    { value: '82%+', label: 'Session Band Hit Rate', note: 'Tracked across 200+ recent T20s' },
-    { value: '50K+', label: 'Reports Downloaded', note: 'Across IPL, BBL, ODI & Tests' },
-    { value: '< 30s', label: 'Instant PDF Access', note: 'Clean mobile-ready match briefs' },
+    { value: '25,000+', label: 'Simulations Per Match', note: 'Powerplay, middle & death-over curves' },
+    { value: 'PDF', label: 'Mobile-Ready Briefs', note: 'Across BBL, IPL, ODI & T20I matches' },
+    { value: '< 30s', label: 'Instant PDF Access', note: 'Clean digital match reports' },
   ];
 
   private pendingReturnOrderId: string | null = null;
