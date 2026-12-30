@@ -201,18 +201,45 @@ export class HomeComponent implements OnInit {
     { value: '< 30s', label: 'Instant PDF Access', note: 'Clean mobile-ready match briefs' },
   ];
 
+  private pendingReturnOrderId: string | null = null;
+  private returnFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private handledReturn = false;
+
   ngOnInit(): void {
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
     const orderId = this.route.snapshot.queryParamMap.get('cf_order_id');
     if (orderId) {
-      void this.handleCashfreeReturn(orderId);
+      if (this.loadedMatches().length > 0) {
+        this.handledReturn = true;
+        void this.handleCashfreeReturn(orderId);
+      } else {
+        this.pendingReturnOrderId = orderId;
+        this.returnFallbackTimer = setTimeout(() => {
+          if (!this.handledReturn && this.pendingReturnOrderId) {
+            const pending = this.pendingReturnOrderId;
+            this.pendingReturnOrderId = null;
+            this.handledReturn = true;
+            void this.handleCashfreeReturn(pending);
+          }
+        }, 4000);
+      }
     }
   }
 
   onMatchesLoaded(matches: CricketMatch[]): void {
     this.loadedMatches.set(matches);
+    if (!this.handledReturn && this.pendingReturnOrderId) {
+      const pending = this.pendingReturnOrderId;
+      this.pendingReturnOrderId = null;
+      this.handledReturn = true;
+      if (this.returnFallbackTimer) {
+        clearTimeout(this.returnFallbackTimer);
+        this.returnFallbackTimer = null;
+      }
+      void this.handleCashfreeReturn(pending);
+    }
   }
 
   markLogoFailed(url: string | null | undefined): void {
@@ -299,20 +326,38 @@ export class HomeComponent implements OnInit {
         this.cashfree.markMatchPaid(targetId, orderId);
         const match =
           this.loadedMatches().find((m) => m.id === targetId) ||
-          (this.activeBannerMatch().id === targetId ? this.activeBannerMatch() : this.activeBannerMatch());
-        this.analytics.recordPaidOrder(
-          match,
-          verification.amount ?? this.reportPriceInr,
-          orderId,
-        );
-        await this.downloadReport(match);
+          (this.activeBannerMatch().id === targetId ? this.activeBannerMatch() : null);
+
+        if (match) {
+          this.analytics.recordPaidOrder(
+            match,
+            verification.amount ?? this.reportPriceInr,
+            orderId,
+          );
+          await this.downloadReport(match);
+        } else {
+          // Match isn't in the current feed; still fetch & log the custom PDF by exact matchId
+          const servedCustom = await this.adminContent.downloadCustomPdf(targetId, orderId);
+          if (servedCustom) {
+            this.downloadDone.set(true);
+            setTimeout(() => this.downloadDone.set(false), 2600);
+          } else {
+            this.downloadError.set(
+              'Payment verified! Your report is unlocked — click Download on the match card below.',
+            );
+          }
+        }
       } else {
         this.downloadError.set(
           `Payment status is ${verification.orderStatus}. Please complete payment to unlock the PDF report.`,
         );
       }
-    } catch {
-      this.downloadError.set('Could not verify your payment status. Please try again.');
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not verify your payment status. Please try again.';
+      this.downloadError.set(message);
     } finally {
       void this.router.navigate([], {
         queryParams: { cf_order_id: null },

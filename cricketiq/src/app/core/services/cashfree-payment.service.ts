@@ -171,7 +171,7 @@ export class CashfreePaymentService {
     const cashfree = cashfreeFactory({ mode });
     return cashfree.checkout({
       paymentSessionId,
-      redirectTarget: '_modal',
+      redirectTarget: '_self',
     });
   }
 

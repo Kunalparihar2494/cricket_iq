@@ -38,7 +38,7 @@ module.exports = async function handler(req, res) {
   const isAdmin = Boolean(verifyAdminRequest(req));
   let paidOrder = null;
 
-  if (!isAdmin && orderId) {
+  if (orderId) {
     const orderRes = await supabaseRest(
       `report_orders?order_id=eq.${encodeURIComponent(orderId)}&match_id=eq.${encodeURIComponent(matchId)}&status=eq.PAID&select=order_id,match_title,league,format`,
     );
@@ -81,7 +81,7 @@ module.exports = async function handler(req, res) {
 
   // Record the download server-side BEFORE issuing the PDF/authorization so the cap cannot be bypassed
   const recordOrderDownload = async () => {
-    if (isAdmin || !paidOrder) {
+    if (!paidOrder) {
       return;
     }
     await supabaseRest('report_downloads', {
