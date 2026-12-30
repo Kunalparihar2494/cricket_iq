@@ -58,7 +58,7 @@ export class AdminDashboardComponent implements OnInit {
   readonly user = this.auth.user;
   readonly dateBracketLabel = formatBracketLabel();
   readonly matches = signal<CricketMatch[]>(
-    sortByMostRecent(this.matchData.getLocalSampleMatches()),
+    sortByMostRecent(this.matchData.getManualScheduleMatches()),
   );
   readonly dataMode = signal<'live' | 'local'>('local');
 
@@ -535,16 +535,20 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   private async loadProductionMatches(): Promise<void> {
-    try {
-      const liveMatches = await firstValueFrom(this.matchData.fetchLiveMatches({ limit: 100 }));
-      const bracketed = filterMatchesByDateBracket(liveMatches);
-      if (liveMatches.length > 0) {
-        this.matches.set(sortByMostRecent(bracketed));
-        this.dataMode.set('live');
-      }
-    } catch {
-      // Keep local snapshot if API request fails
-    }
+    // Live /api/matches call paused — using static manual schedule JSON (manual-schedule.ts)
+    // Re-enable below to switch back to the live cricket API:
+    // try {
+    //   const liveMatches = await firstValueFrom(this.matchData.fetchLiveMatches({ limit: 100 }));
+    //   const bracketed = filterMatchesByDateBracket(liveMatches);
+    //   if (liveMatches.length > 0) {
+    //     this.matches.set(sortByMostRecent(bracketed));
+    //     this.dataMode.set('live');
+    //   }
+    // } catch {
+    //   // Keep local snapshot if API request fails
+    // }
+    this.matches.set(sortByMostRecent(this.matchData.getManualScheduleMatches()));
+    this.dataMode.set('local');
   }
 
   formatDate(isoDate: string): string {

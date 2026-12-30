@@ -1,7 +1,8 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { catchError, map, Observable, shareReplay, throwError } from 'rxjs';
+import { catchError, map, Observable, of, shareReplay, throwError } from 'rxjs';
 import { LOCAL_SAMPLE_MATCHES } from '../data/local-matches.sample';
+import { MANUAL_SCHEDULE_MATCHES } from '../data/manual-schedule';
 import { BigBallMatch, BigBallMatchesResponse } from '../models/bigball-api.model';
 import { CricketMatch, MatchFormat, MatchStatusType } from '../models/match.model';
 import { deduplicateMatches } from '../../shared/utils/match-filters.util';
@@ -543,18 +544,26 @@ export class MatchDataService {
     return deduplicateMatches(LOCAL_SAMPLE_MATCHES.map((item) => this.mapBigBallMatch(item)));
   }
 
+  getManualScheduleMatches(): CricketMatch[] {
+    return deduplicateMatches(MANUAL_SCHEDULE_MATCHES.map((item) => this.mapBigBallMatch(item)));
+  }
+
   private readonly liveMatchesCache = new Map<
     string,
     { expiresAt: number; obs$: Observable<CricketMatch[]> }
   >();
   private readonly liveCacheTtlMs = 30 * 60 * 1000;
 
-  fetchLiveMatches(options?: {
+  fetchLiveMatches(_options?: {
     league?: string;
     status?: string;
     date?: string;
     limit?: number;
   }): Observable<CricketMatch[]> {
+    // Live /api/matches API call paused — serving static manual schedule JSON (manual-schedule.ts)
+    return of(this.getManualScheduleMatches());
+
+    /*
     const limit = options?.limit ?? 30;
     const cacheKey = [
       options?.league?.trim().toLowerCase() ?? '',
@@ -601,6 +610,7 @@ export class MatchDataService {
       obs$,
     });
     return obs$;
+    */
   }
 
   private mapBigBallMatch(raw: BigBallMatch): CricketMatch {

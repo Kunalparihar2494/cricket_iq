@@ -53,10 +53,10 @@ export class DashboardComponent implements OnInit {
   readonly reportPriceInr = this.cashfree.reportPriceInr;
   readonly dateBracketLabel = formatBracketLabel();
 
-  readonly matchesSource = signal<CricketMatch[]>(this.matchData.getLocalSampleMatches());
+  readonly matchesSource = signal<CricketMatch[]>(this.matchData.getManualScheduleMatches());
   readonly dataMode = signal<'live' | 'local'>('local');
   readonly isLoading = signal(false);
-  readonly lastUpdated = signal('Local JSON');
+  readonly lastUpdated = signal('Manual JSON');
 
   readonly selectedLeague = signal('');
   readonly searchQuery = signal('');
@@ -67,7 +67,7 @@ export class DashboardComponent implements OnInit {
   readonly apiNotice = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
 
-  // Reports display only Upcoming matches within the rolling date bracket (live mode) allowed by admin rules
+  // Reports display only Upcoming matches allowed by admin visibility rules
   readonly visibleMatches = computed<CricketMatch[]>(() => {
     const allowed = filterVisibleMatches(
       this.matchesSource(),
@@ -110,7 +110,7 @@ export class DashboardComponent implements OnInit {
       ? null
       : this.route.snapshot.queryParamMap.get('cf_order_id');
     if (this.isLocalEnvironment()) {
-      this.useLocalSample('Local mode — showing upcoming matches from local sample JSON.');
+      this.useLocalSample('Local mode — showing upcoming matches from manual schedule JSON.');
       if (orderId) {
         void this.handleCashfreeReturn(orderId);
       }
@@ -129,7 +129,7 @@ export class DashboardComponent implements OnInit {
     }
 
     if (isPlatformBrowser(this.platformId) && this.isLocalEnvironment()) {
-      this.useLocalSample('Local mode — reloaded upcoming matches from local sample JSON.');
+      this.useLocalSample('Local mode — reloaded upcoming matches from manual schedule JSON.');
       return;
     }
 
@@ -137,35 +137,37 @@ export class DashboardComponent implements OnInit {
     this.apiNotice.set(null);
 
     try {
-      const [, liveMatches] = await Promise.all([
-        this.adminContent.syncFromServer(true),
-        firstValueFrom(
-          this.matchData.fetchLiveMatches({
-            limit: 100,
-          }),
-        ),
-      ]);
-      const bracketed = filterMatchesByDateBracket(liveMatches);
-      this.matchesSource.set(bracketed);
-      this.matchesLoaded.emit(bracketed);
-      this.dataMode.set('live');
-      this.lastUpdated.set(this.formatNow());
-      if (bracketed.filter((m) => m.status === 'Upcoming').length === 0) {
-        this.apiNotice.set(`No upcoming matches found for ${this.dateBracketLabel}.`);
-      }
+      // Live /api/matches call paused — using static manual schedule JSON (manual-schedule.ts)
+      // Re-enable below to switch back to the live cricket API:
+      // const [, liveMatches] = await Promise.all([
+      //   this.adminContent.syncFromServer(true),
+      //   firstValueFrom(this.matchData.fetchLiveMatches({ limit: 100 })),
+      // ]);
+      // const bracketed = filterMatchesByDateBracket(liveMatches);
+      // this.matchesSource.set(bracketed);
+      // this.matchesLoaded.emit(bracketed);
+      // this.dataMode.set('live');
+      // this.lastUpdated.set(this.formatNow());
+
+      await this.adminContent.syncFromServer(true);
+      const manualMatches = this.matchData.getManualScheduleMatches();
+      this.matchesSource.set(manualMatches);
+      this.matchesLoaded.emit(manualMatches);
+      this.dataMode.set('local');
+      this.lastUpdated.set('Manual JSON');
     } catch {
-      this.useLocalSample('Live API unavailable — showing local sample JSON.');
+      this.useLocalSample('Showing manual schedule JSON.');
     } finally {
       this.isLoading.set(false);
     }
   }
 
   private useLocalSample(notice: string): void {
-    const local = this.matchData.getLocalSampleMatches();
-    this.matchesSource.set(local);
-    this.matchesLoaded.emit(local);
+    const manual = this.matchData.getManualScheduleMatches();
+    this.matchesSource.set(manual);
+    this.matchesLoaded.emit(manual);
     this.dataMode.set('local');
-    this.lastUpdated.set(this.formatNow());
+    this.lastUpdated.set('Manual JSON');
     this.apiNotice.set(notice);
   }
 
