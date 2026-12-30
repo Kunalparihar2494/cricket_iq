@@ -3,10 +3,26 @@ const API_SOURCES = {
   cricket: 'https://api.bigballsdata.com/v1/cricket/matches',
   stored: 'https://api.bigballsdata.com/v1/stored/matches',
 };
+const TEAM_MATCHES_BASE = 'https://api.bigballsdata.com/v1/teams';
+const TEAM_IDS = {
+  indiaMen: '3505e843-a9c2-48f4-882a-6c4549868bcb',
+  indiaWomen: '01e776d7-f83b-4945-a5fe-341c8678d6c8',
+};
+const FEATURED_TEAM_NAMES = new Set(['india', 'india women']);
+const BIG_BASH_TEAMS = new Set([
+  'sydney thunder',
+  'sydney sixers',
+  'melbourne stars',
+  'melbourne renegades',
+  'perth scorchers',
+  'brisbane heat',
+  'adelaide strikers',
+  'hobart hurricanes',
+]);
 const VALID_STATUSES = new Set(['scheduled', 'live', 'finished', 'postponed', 'cancelled']);
 const BRACKET_TIME_ZONE = 'Asia/Kolkata';
 const DEFAULT_DAYS_BEFORE = 1; // Yesterday
-const DEFAULT_DAYS_AFTER = 7; // 7 days ahead (9 dates total: e.g. 29 Dec -> 28 Dec to 05 Jan)
+const DEFAULT_DAYS_AFTER = 7; // 7 days ahead (9 dates total: e.g. 30 Dec -> 29 Dec to 06 Jan)
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_BRACKET_DATES = 14;
 const FETCH_BATCH_SIZE = 3;
@@ -70,6 +86,12 @@ function extractMatchesArray(body) {
       baseMeta: body.meta && typeof body.meta === 'object' ? body.meta : {},
     };
   }
+  if (body && Array.isArray(body.matches)) {
+    return {
+      items: body.matches,
+      baseMeta: body.meta && typeof body.meta === 'object' ? body.meta : {},
+    };
+  }
   return { items: [], baseMeta: {} };
 }
 
@@ -82,6 +104,43 @@ function filterByDateRange(items, from, to) {
     const matchDate = toIstDateString(kickoff);
     return Boolean(matchDate && matchDate >= from && matchDate <= to);
   });
+}
+
+function normalizeText(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function isFeaturedMatch(item) {
+  if (!item) return false;
+  const league = normalizeText(item.league);
+  if (league.includes('big bash') || league === 'bbl') {
+    return true;
+  }
+
+  const homeId = String(item.home?.id ?? '').trim();
+  const awayId = String(item.away?.id ?? '').trim();
+  if (
+    homeId === TEAM_IDS.indiaMen ||
+    awayId === TEAM_IDS.indiaMen ||
+    homeId === TEAM_IDS.indiaWomen ||
+    awayId === TEAM_IDS.indiaWomen
+  ) {
+    return true;
+  }
+
+  const homeName = normalizeText(item.home?.name);
+  const awayName = normalizeText(item.away?.name);
+  if (FEATURED_TEAM_NAMES.has(homeName) || FEATURED_TEAM_NAMES.has(awayName)) {
+    return true;
+  }
+  if (BIG_BASH_TEAMS.has(homeName) || BIG_BASH_TEAMS.has(awayName)) {
+    return true;
+  }
+
+  return false;
 }
 
 function dedupeById(items) {
@@ -181,6 +240,20 @@ async function fetchPerDay(baseUrl, sourceKey, dates, params, apiKey) {
   return { collected, baseMeta, succeededDays, failedDays };
 }
 
+async function fetchTeamMatches(teamId, apiKey) {
+  const url = `${TEAM_MATCHES_BASE}/${teamId}/matches?limit=100`;
+  try {
+    const resp = await fetchJson(url, apiKey);
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, items: [] };
+    }
+    const { items } = extractMatchesArray(resp.body);
+    return { ok: true, status: 200, items };
+  } catch {
+    return { ok: false, status: 0, items: [] };
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
@@ -205,6 +278,8 @@ module.exports = async function handler(req, res) {
     const rawFrom = getQueryParam(req.query, 'from');
     const rawTo = getQueryParam(req.query, 'to');
     const rawBracket = getQueryParam(req.query, 'bracket');
+    const rawFocus = (getQueryParam(req.query, 'focus') || 'featured').toLowerCase();
+    const applyFeaturedFocus = rawFocus !== 'all' && !league;
     const rawStatus = getQueryParam(req.query, 'status');
     const rawLimit = Number(getQueryParam(req.query, 'limit'));
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 20;
@@ -221,43 +296,61 @@ module.exports = async function handler(req, res) {
       const to = rawTo && ISO_DATE_RE.test(rawTo) ? rawTo : rolling.to;
       const bracketDates = buildDateRange(from, to);
 
-      // Query each date individually so BigBallSports' 100-row per-request ceiling
-      // does not cut off later days in the bracket (e.g. 05 Jan after busy 29 Dec).
       const perDayLimit = Math.min(Math.max(limit, 100), 100);
-      const { collected, baseMeta, succeededDays, failedDays } = await fetchPerDay(
-        baseUrl,
-        sourceKey,
-        bracketDates,
-        {
-          perDayLimit,
-          league,
-          forwardStatus: shouldForwardStatus ? rawStatus : undefined,
-        },
-        apiKey,
-      );
+
+      // Fetch dedicated India Men + India Women feeds in parallel with per-day schedule
+      // so none of these matches can ever be pushed out by busy domestic ODI schedules.
+      const [indiaMenResult, indiaWomenResult, perDayResult] = await Promise.all([
+        applyFeaturedFocus ? fetchTeamMatches(TEAM_IDS.indiaMen, apiKey) : Promise.resolve(null),
+        applyFeaturedFocus ? fetchTeamMatches(TEAM_IDS.indiaWomen, apiKey) : Promise.resolve(null),
+        fetchPerDay(
+          baseUrl,
+          sourceKey,
+          bracketDates,
+          {
+            perDayLimit,
+            league,
+            forwardStatus: shouldForwardStatus ? rawStatus : undefined,
+          },
+          apiKey,
+        ),
+      ]);
+
+      const collected = [...perDayResult.collected];
+      if (indiaMenResult?.ok) {
+        collected.push(...indiaMenResult.items);
+      }
+      if (indiaWomenResult?.ok) {
+        collected.push(...indiaWomenResult.items);
+      }
 
       let items = dedupeById(collected);
       let fetchMode = 'per-day';
-      let effectiveMeta = baseMeta;
+      let effectiveMeta = perDayResult.baseMeta;
 
-      // Fallback to the single upcoming feed call if every per-day call failed (e.g. rate limit)
-      if (succeededDays === 0) {
+      // Fallback to the single upcoming feed call if every per-day call failed
+      if (perDayResult.succeededDays === 0) {
         const singleUrl = buildUpstreamUrl(baseUrl, sourceKey, {
           limit: Math.min(limit, 100),
           league,
           status: shouldForwardStatus ? rawStatus : undefined,
         });
         const fallbackResp = await fetchJson(singleUrl, apiKey);
-        if (!fallbackResp.ok) {
+        if (!fallbackResp.ok && items.length === 0) {
           return res.status(fallbackResp.status).json(fallbackResp.body);
         }
-        const extracted = extractMatchesArray(fallbackResp.body);
-        items = dedupeById(extracted.items);
-        effectiveMeta = extracted.baseMeta;
+        if (fallbackResp.ok) {
+          const extracted = extractMatchesArray(fallbackResp.body);
+          items = dedupeById([...items, ...extracted.items]);
+          effectiveMeta = extracted.baseMeta;
+        }
         fetchMode = 'single-fallback';
       }
 
       let filtered = filterByDateRange(items, from, to);
+      if (applyFeaturedFocus) {
+        filtered = filtered.filter(isFeaturedMatch);
+      }
       if (rawStatus && VALID_STATUSES.has(rawStatus) && !shouldForwardStatus) {
         filtered = filtered.filter(
           (item) => String(item && item.status ? item.status : '').trim().toLowerCase() === rawStatus,
@@ -270,9 +363,27 @@ module.exports = async function handler(req, res) {
         meta: {
           ...effectiveMeta,
           fetchMode,
+          focus: applyFeaturedFocus ? 'featured' : 'all',
+          focusTargets: applyFeaturedFocus
+            ? ['Big Bash League', 'India (Men)', 'India Women']
+            : undefined,
+          teamFeeds: applyFeaturedFocus
+            ? {
+                indiaMen: {
+                  ok: Boolean(indiaMenResult?.ok),
+                  status: indiaMenResult?.status ?? 0,
+                  count: indiaMenResult?.items.length ?? 0,
+                },
+                indiaWomen: {
+                  ok: Boolean(indiaWomenResult?.ok),
+                  status: indiaWomenResult?.status ?? 0,
+                  count: indiaWomenResult?.items.length ?? 0,
+                },
+              }
+            : undefined,
           daysRequested: bracketDates.length,
-          daysSucceeded: succeededDays,
-          failedDays,
+          daysSucceeded: perDayResult.succeededDays,
+          failedDays: perDayResult.failedDays,
           dateBracket: {
             today: rolling.today,
             from,
