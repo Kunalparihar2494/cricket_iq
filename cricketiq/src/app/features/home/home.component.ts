@@ -242,6 +242,17 @@ export class HomeComponent implements OnInit {
     }
   }
 
+  scrollToReports(event: Event): void {
+    event.preventDefault();
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    document.getElementById('reports-section')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }
+
   markLogoFailed(url: string | null | undefined): void {
     if (!url) return;
     this.failedLogos.update((map) => ({ ...map, [url]: true }));
