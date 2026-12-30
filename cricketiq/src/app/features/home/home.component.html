@@ -42,7 +42,7 @@
             <div class="matchup-row">
               <div class="team-block team-home">
                 <ng-container
-                  *ngTemplateOutlet="teamEmblem; context: { $implicit: bannerMatch.homeTeam }"
+                  *ngTemplateOutlet="teamEmblem; context: { $implicit: bannerMatch.homeTeam, league: bannerMatch.league }"
                 />
                 <span class="club-name">{{ bannerMatch.homeTeam.name }}</span>
               </div>
@@ -52,7 +52,7 @@
               <div class="team-block team-away">
                 <span class="club-name club-name-right">{{ bannerMatch.awayTeam.name }}</span>
                 <ng-container
-                  *ngTemplateOutlet="teamEmblem; context: { $implicit: bannerMatch.awayTeam }"
+                  *ngTemplateOutlet="teamEmblem; context: { $implicit: bannerMatch.awayTeam, league: bannerMatch.league }"
                 />
               </div>
             </div>
@@ -143,7 +143,7 @@
         }
       </div>
 
-      <ng-template #teamEmblem let-team>
+      <ng-template #teamEmblem let-team let-league="league">
         @if (getFlagCode(team.name); as flag) {
           <span class="club-flag-ring" [attr.aria-label]="team.name + ' flag'">
             @switch (flag) {
@@ -277,7 +277,7 @@
               }
             }
           </span>
-        } @else if (showLogo(team.logoUrl)) {
+        } @else if (showLogo(team.logoUrl, league)) {
           <span class="club-logo-wrap">
             <img
               [src]="team.logoUrl"
@@ -289,10 +289,11 @@
         } @else {
           <span
             class="club-initials"
-            [style.backgroundColor]="team.accentColor"
+            [style.backgroundColor]="getBadgeStyle(team.shortName).bg"
+            [style.color]="getBadgeStyle(team.shortName).text"
             aria-hidden="true"
           >
-            {{ team.shortName.slice(0, 3) }}
+            {{ (team.shortName || 'TBC').slice(0, 3) }}
           </span>
         }
       </ng-template>

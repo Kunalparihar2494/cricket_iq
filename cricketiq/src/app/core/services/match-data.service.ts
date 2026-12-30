@@ -764,11 +764,18 @@ export class MatchDataService {
   }
 
   private formatKickoff(date: Date): string {
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const monthNames = ['jan.', 'feb.', 'mar.', 'apr.', 'may', 'jun.', 'jul.', 'aug.', 'sep.', 'oct.', 'nov.', 'dec.'];
-    const month = monthNames[date.getUTCMonth()];
-    const hours = String(date.getUTCHours()).padStart(2, '0');
-    const mins = String(date.getUTCMinutes()).padStart(2, '0');
-    return `${day}. ${month} · ${hours}:${mins}`;
+    const datePart = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(date);
+    const timePart = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+    return `${datePart} · ${timePart} IST`;
   }
 }

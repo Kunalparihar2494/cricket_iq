@@ -1,12 +1,13 @@
 import { Component, Input, signal } from '@angular/core';
 import { TeamBadgeKind } from '../../../core/models/match.model';
+import { getTeamBadgeStyle, shouldUseTeamTextBadge } from '../../utils/team-badge.util';
 
 @Component({
   selector: 'app-team-badge',
   standalone: true,
   template: `
     <span class="badge-wrap" aria-hidden="true">
-      @if (logoUrl && !logoFailed()) {
+      @if (showImage) {
         <img
           [src]="logoUrl"
           alt=""
@@ -70,25 +71,13 @@ import { TeamBadgeKind } from '../../../core/models/match.model';
             </svg>
           }
           @default {
-            <svg viewBox="0 0 24 24" class="badge-crest">
-              <path
-                d="M12 2.2 20 5.4v6.2c0 4.7-3.2 8.7-8 10.2-4.8-1.5-8-5.5-8-10.2V5.4L12 2.2z"
-                [attr.fill]="tintBackground"
-                [attr.stroke]="accentColor"
-                stroke-width="1.6"
-              />
-              <text
-                x="12"
-                y="14.8"
-                text-anchor="middle"
-                font-size="7.2"
-                font-weight="700"
-                fill="#f8fafc"
-                font-family="system-ui, sans-serif"
-              >
-                {{ initials }}
-              </text>
-            </svg>
+            <span
+              class="badge-circle"
+              [style.backgroundColor]="badgeStyle.bg"
+              [style.color]="badgeStyle.text"
+            >
+              {{ initials }}
+            </span>
           }
         }
       }
@@ -104,27 +93,45 @@ import { TeamBadgeKind } from '../../../core/models/match.model';
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 24px;
-      height: 18px;
+      width: 32px;
+      height: 32px;
     }
 
     .badge-img {
-      width: 20px;
-      height: 20px;
-      object-fit: contain;
-      border-radius: 3px;
+      width: 32px;
+      height: 32px;
+      object-fit: cover;
+      border-radius: 50%;
+      border: 1.5px solid rgb(255 255 255 / 0.22);
+      box-shadow: 0 2px 6px rgb(0 0 0 / 0.28);
+    }
+
+    .badge-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.64rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      line-height: 1;
+      border: 1.5px solid rgb(255 255 255 / 0.24);
+      box-shadow: 0 2px 8px rgb(0 0 0 / 0.28);
     }
 
     .badge-flag {
-      width: 22px;
-      height: 15px;
-      border-radius: 2px;
+      width: 28px;
+      height: 20px;
+      border-radius: 3px;
       box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
     }
 
     .badge-crest {
-      width: 20px;
-      height: 20px;
+      width: 28px;
+      height: 28px;
     }
   `,
 })
@@ -133,14 +140,19 @@ export class TeamBadgeComponent {
   @Input({ required: true }) shortName = '';
   @Input() accentColor = '#64748b';
   @Input() logoUrl?: string | null;
+  @Input() league?: string | null;
 
   readonly logoFailed = signal(false);
 
-  get initials(): string {
-    return this.shortName.slice(0, 2).toUpperCase();
+  get showImage(): boolean {
+    return !this.logoFailed() && !shouldUseTeamTextBadge(this.logoUrl, this.league);
   }
 
-  get tintBackground(): string {
-    return '#151a24';
+  get initials(): string {
+    return (this.shortName || 'TBC').slice(0, 3).toUpperCase();
+  }
+
+  get badgeStyle() {
+    return getTeamBadgeStyle(this.shortName);
   }
 }

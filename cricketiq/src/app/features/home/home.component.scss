@@ -282,18 +282,22 @@
 }
 
 .club-initials {
-  width: 3.2rem;
-  height: 3.2rem;
+  width: 40px;
+  height: 40px;
   flex: 0 0 auto;
-  border-radius: 999px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #061830;
-  font-size: 0.9rem;
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  box-shadow: inset 0 0 0 2px rgb(6 24 48 / 0.14);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 1;
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 0 0 1px rgb(15 23 42 / 0.14),
+    0 4px 10px rgb(15 23 42 / 0.18);
 }
 
 .club-name {

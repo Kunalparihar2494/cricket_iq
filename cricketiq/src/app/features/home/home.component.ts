@@ -12,6 +12,10 @@ import {
   filterVisibleMatches,
   formatShortDateLabel,
 } from '../../shared/utils/match-filters.util';
+import {
+  getTeamBadgeStyle,
+  shouldUseTeamTextBadge,
+} from '../../shared/utils/team-badge.util';
 import { DashboardComponent } from '../dashboard/dashboard.component';
 
 @Component({
@@ -293,8 +297,16 @@ export class HomeComponent implements OnInit {
     this.failedLogos.update((map) => ({ ...map, [url]: true }));
   }
 
-  showLogo(url: string | null | undefined): boolean {
-    return Boolean(url && !this.failedLogos()[url]);
+  showLogo(url: string | null | undefined, league?: string | null): boolean {
+    return Boolean(
+      url &&
+        !this.failedLogos()[url] &&
+        !shouldUseTeamTextBadge(url, league),
+    );
+  }
+
+  getBadgeStyle(shortName: string) {
+    return getTeamBadgeStyle(shortName);
   }
 
   getFlagCode(teamName: string): string | null {
