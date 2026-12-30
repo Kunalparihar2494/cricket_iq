@@ -343,6 +343,24 @@
   }
 }
 
+.policy-consent {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-muted, #94a3b8);
+
+  strong {
+    color: var(--text-secondary, #cbd5e1);
+  }
+
+  a {
+    color: #facc15;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
 .trust-footer {
   display: flex;
   flex-wrap: wrap;

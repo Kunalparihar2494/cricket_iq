@@ -1,4 +1,4 @@
-import { isPlatformBrowser } from '@angular/common';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CricketMatch } from '../../core/models/match.model';
@@ -17,7 +17,7 @@ import { DashboardComponent } from '../dashboard/dashboard.component';
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [RouterLink, HeaderComponent, PaymentModalComponent, DashboardComponent],
+  imports: [RouterLink, NgTemplateOutlet, HeaderComponent, PaymentModalComponent, DashboardComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.scss',
 })
@@ -222,6 +222,43 @@ export class HomeComponent implements OnInit {
 
   showLogo(url: string | null | undefined): boolean {
     return Boolean(url && !this.failedLogos()[url]);
+  }
+
+  getFlagCode(teamName: string): string | null {
+    const normalized = String(teamName || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+(women|w|a|u19|under-19|men|xi)$/i, '')
+      .trim();
+
+    switch (normalized) {
+      case 'india':
+        return 'in';
+      case 'south africa':
+        return 'za';
+      case 'australia':
+        return 'au';
+      case 'england':
+        return 'en';
+      case 'new zealand':
+        return 'nz';
+      case 'zimbabwe':
+        return 'zw';
+      case 'sri lanka':
+        return 'lk';
+      case 'pakistan':
+        return 'pk';
+      case 'bangladesh':
+        return 'bd';
+      case 'afghanistan':
+        return 'af';
+      case 'ireland':
+        return 'ie';
+      case 'west indies':
+        return 'wi';
+      default:
+        return null;
+    }
   }
 
   hasCustomPdf(matchId: string): boolean {

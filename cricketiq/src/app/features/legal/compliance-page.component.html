@@ -1,0 +1,290 @@
+<div class="legal-shell">
+  <app-header />
+
+  <main class="legal-main">
+    <div class="legal-container">
+      <a routerLink="/" class="back-link">&larr; Back to Home &amp; Reports</a>
+
+      <nav class="policy-tabs" aria-label="Policy documents">
+        @for (tab of tabs; track tab.key) {
+          <a
+            [routerLink]="tab.route"
+            routerLinkActive="tab-active"
+            class="policy-tab"
+          >
+            {{ tab.label }}
+          </a>
+        }
+      </nav>
+
+      <article class="policy-card">
+        <p class="policy-updated">Last updated: {{ lastUpdated }}</p>
+
+        @switch (policyKey()) {
+          @case ('terms') {
+            <h1>Terms &amp; Conditions</h1>
+            <p class="lead">
+              By accessing <strong>{{ websiteDomain }}</strong> or purchasing a digital match analytics report from
+              <strong>{{ brandName }}</strong>, you agree to the following terms.
+            </p>
+
+            <section class="highlight-box highlight-warning">
+              <h2>No Gambling, Betting, or Real-Money Gaming</h2>
+              <p>
+                {{ brandName }} is strictly a <strong>sports data and cricket research platform</strong>. We
+                <strong>do not</strong> promote, operate, facilitate, endorse, or provide any form of gambling,
+                betting, wagering, odds-brokering, casino, or real-money gaming services.
+              </p>
+            </section>
+
+            <section>
+              <h2>1. Informational &amp; Educational Purpose Only</h2>
+              <p>
+                All PDF match intelligence reports contain statistical summaries, historical trends, venue metrics,
+                and analytical observations intended purely for <strong>informational and educational research</strong>.
+                Cricket match outcomes are inherently unpredictable; we make <strong>no guarantee of accuracy,
+                profit, winnings, or specific results</strong>.
+              </p>
+            </section>
+
+            <section>
+              <h2>2. Eligibility (18+ Only)</h2>
+              <p>
+                You must be at least <strong>18 years of age</strong> to purchase or download paid digital reports.
+                You are solely responsible for complying with all applicable laws in your jurisdiction.
+              </p>
+            </section>
+
+            <section>
+              <h2>3. Digital Product License</h2>
+              <p>
+                Each paid report grants you a personal, non-exclusive, non-transferable license to view and save
+                the PDF for your own use. You may not resell, redistribute, republish, or share your payment
+                Order ID or report download links publicly.
+              </p>
+            </section>
+
+            <section>
+              <h2>4. Final Sale &amp; No-Refund Policy</h2>
+              <p>
+                All digital PDF purchases are final and non-refundable once unlocked or downloaded. See our full
+                <a routerLink="/refund-policy">No-Refund &amp; Cancellation Policy</a> for payment-failure exceptions.
+              </p>
+            </section>
+
+            <section>
+              <h2>5. Limitation of Liability</h2>
+              <p>
+                Under no circumstances shall {{ brandName }} be liable for any direct, indirect, incidental, or
+                financial loss arising from decisions made using information inside our reports or website.
+              </p>
+            </section>
+
+            <section>
+              <h2>6. Governing Law</h2>
+              <p>
+                These Terms are governed by the laws of <strong>India</strong>. Any disputes shall be subject to
+                applicable Indian courts. For questions, contact
+                <a [href]="'mailto:' + supportEmail">{{ supportEmail }}</a>.
+              </p>
+            </section>
+          }
+
+          @case ('refund') {
+            <h1>Refund &amp; Cancellation Policy</h1>
+            <p class="lead">
+              Please read this policy carefully before completing any payment on <strong>{{ websiteDomain }}</strong>.
+            </p>
+
+            <section class="highlight-box highlight-danger">
+              <h2>Strict No-Refund Policy on Digital Goods</h2>
+              <p>
+                Because our match intelligence reports are <strong>instant-delivery digital PDF files</strong>
+                that cannot be returned once accessed, <strong>all sales are final</strong>. We do
+                <strong>not</strong> offer refunds or cancellations after a payment succeeds and report access is unlocked.
+              </p>
+            </section>
+
+            <section>
+              <h2>1. No Outcome-Based Refunds</h2>
+              <p>
+                Reports are informational analytics documents only (we do not promote gambling or guarantee match results).
+                Refunds will not be issued based on match outcomes, team performance, or personal expectations.
+              </p>
+            </section>
+
+            <section>
+              <h2>2. Exceptions for Failed or Duplicate Payments</h2>
+              <p>
+                We will gladly resolve genuine billing errors:
+              </p>
+              <ul>
+                <li>
+                  <strong>Amount debited but report did not unlock:</strong> Contact us within <strong>48 hours</strong>
+                  with your Order ID and payment screenshot. We will immediately unlock your report — or, if the
+                  transaction cannot be fulfilled, initiate a reversal via Cashfree to the original payment method.
+                </li>
+                <li>
+                  <strong>Duplicate charge for the same match:</strong> If you were charged twice due to a network
+                  or gateway error for the exact same match, the duplicate charge will be refunded to your original
+                  payment method within <strong>5–7 business days</strong> after verification.
+                </li>
+              </ul>
+            </section>
+
+            <section>
+              <h2>3. How to Report a Billing Issue</h2>
+              <p>
+                Email <a [href]="'mailto:' + supportEmail">{{ supportEmail }}</a> with:
+              </p>
+              <ul>
+                <li>Your Cashfree <strong>Order ID</strong> (starts with <code>ciq_</code>)</li>
+                <li>The <strong>10-digit mobile number</strong> used during checkout</li>
+                <li>The <strong>match name</strong> and date of payment</li>
+              </ul>
+            </section>
+          }
+
+          @case ('privacy') {
+            <h1>Privacy Policy</h1>
+            <p class="lead">
+              {{ brandName }} respects your privacy. This policy explains what limited information we collect
+              when you browse our website or buy a digital PDF report.
+            </p>
+
+            <section>
+              <h2>1. Information We Collect</h2>
+              <ul>
+                <li><strong>Mobile number (required):</strong> Used to associate your order and assist with billing or re-download support.</li>
+                <li><strong>Email address (optional):</strong> Used only for payment receipts or responding to support requests.</li>
+                <li><strong>Full name (optional):</strong> Used only on your order record and Cashfree checkout.</li>
+                <li><strong>Order &amp; download logs:</strong> Match ID, Order ID, payment status, amount paid, and download count (to enforce the 5-download limit per paid order and calculate aggregate sales).</li>
+              </ul>
+            </section>
+
+            <section class="highlight-box highlight-safe">
+              <h2>2. Payment Security — No Card or UPI Data Stored</h2>
+              <p>
+                All payments are processed directly through <strong>Cashfree Payments</strong> over encrypted HTTPS.
+                {{ brandName }} <strong>never sees or stores</strong> your UPI PIN, card number, CVV, OTP, or bank login credentials.
+              </p>
+            </section>
+
+            <section>
+              <h2>3. Browser Storage</h2>
+              <p>
+                We store only minimal functional values in your browser (such as your unlocked match Order ID so
+                you can re-download your paid PDF on the same device without paying again, and secure HttpOnly
+                cookies for admin sign-in).
+              </p>
+            </section>
+
+            <section>
+              <h2>4. Sharing &amp; Retention</h2>
+              <p>
+                We <strong>do not sell, rent, or trade</strong> your personal information. Data is shared only with
+                essential service providers (Cashfree Payments for checkout and Supabase for encrypted order storage).
+                To request deletion of your contact details, email
+                <a [href]="'mailto:' + supportEmail">{{ supportEmail }}</a>.
+              </p>
+            </section>
+
+            <section>
+              <h2>5. Compliance &amp; Responsible Use</h2>
+              <p>
+                We do not collect information for gambling, betting, or wagering profiling. Our platform strictly
+                delivers informational cricket analytics reports.
+              </p>
+            </section>
+          }
+
+          @case ('delivery') {
+            <h1>Digital Delivery Policy</h1>
+            <p class="lead">
+              All products sold on <strong>{{ websiteDomain }}</strong> are downloadable <strong>digital PDF files</strong>.
+              There is <strong>no physical shipping</strong> involved.
+            </p>
+
+            <section>
+              <h2>1. Instant Delivery</h2>
+              <p>
+                As soon as your payment is confirmed by Cashfree Payments, your report unlocks automatically on the
+                same screen and begins downloading to your device immediately (typically within seconds).
+              </p>
+            </section>
+
+            <section>
+              <h2>2. Re-Downloads &amp; Download Limit</h2>
+              <ul>
+                <li>Each paid order allows up to <strong>5 downloads</strong> for that match on the same browser/device.</li>
+                <li>Once saved to your phone or computer, the PDF file remains with you permanently.</li>
+                <li>Each download click uses a fresh, private 60-second secure link to protect your purchase.</li>
+              </ul>
+            </section>
+
+            <section>
+              <h2>3. Didn't Receive Your PDF?</h2>
+              <p>
+                If your internet dropped or checkout closed before download started, click
+                <strong>Check Payment Status</strong> or email
+                <a [href]="'mailto:' + supportEmail">{{ supportEmail }}</a> with your Order ID and mobile number
+                for prompt assistance.
+              </p>
+            </section>
+          }
+
+          @case ('contact') {
+            <h1>Contact Us</h1>
+            <p class="lead">
+              Need help with a paid report download, duplicate charge, or general question? Reach out to our
+              support team below.
+            </p>
+
+            <div class="contact-grid">
+              <div class="contact-item">
+                <span class="contact-label">Brand / Platform</span>
+                <strong>{{ brandName }}</strong>
+              </div>
+              <div class="contact-item">
+                <span class="contact-label">Website</span>
+                <strong>{{ websiteDomain }}</strong>
+              </div>
+              <div class="contact-item">
+                <span class="contact-label">Support Email</span>
+                <a [href]="'mailto:' + supportEmail"><strong>{{ supportEmail }}</strong></a>
+              </div>
+              <div class="contact-item">
+                <span class="contact-label">Response Time</span>
+                <strong>Within 24–48 hours (IST)</strong>
+              </div>
+              <div class="contact-item">
+                <span class="contact-label">Country / Jurisdiction</span>
+                <strong>India</strong>
+              </div>
+              <div class="contact-item">
+                <span class="contact-label">Compliance</span>
+                <strong>Analytics only &middot; No gambling &middot; 18+</strong>
+              </div>
+            </div>
+
+            <section class="highlight-box highlight-safe">
+              <h2>Faster Support for Payment Queries</h2>
+              <p>
+                Please include your <strong>Order ID</strong> (starts with <code>ciq_</code>), the
+                <strong>10-digit mobile number</strong> used at checkout, and the <strong>match name</strong>
+                so we can verify your order right away.
+              </p>
+            </section>
+          }
+        }
+      </article>
+    </div>
+  </main>
+
+  <footer class="legal-footer">
+    <div class="legal-container legal-footer-inner">
+      <span>&copy; 2026 {{ brandName }}. Informational cricket analytics only &middot; No gambling or betting &middot; 18+ only.</span>
+      <a routerLink="/">Return Home</a>
+    </div>
+  </footer>
+</div>
