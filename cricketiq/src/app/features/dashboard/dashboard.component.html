@@ -116,7 +116,36 @@
       <p class="error-banner" role="alert">{{ downloadError() }}</p>
     }
 
-    @if (filteredMatches().length > 0) {
+    @if (isInitialLoading()) {
+      <section class="matches-grid" aria-label="Loading upcoming match reports" role="status" aria-live="polite">
+        @for (item of [1, 2, 3]; track item) {
+          <article class="match-card report-skeleton" aria-hidden="true">
+            <div class="card-body sk-body">
+              <div class="card-top">
+                <span class="r-sk r-sk-league"></span>
+                <span class="r-sk r-sk-fmt"></span>
+              </div>
+              <div class="r-sk-team">
+                <span class="r-sk r-sk-circle"></span>
+                <span class="r-sk r-sk-name"></span>
+              </div>
+              <div class="r-sk-team">
+                <span class="r-sk r-sk-circle"></span>
+                <span class="r-sk r-sk-name short"></span>
+              </div>
+              <span class="r-sk r-sk-note"></span>
+            </div>
+            <div class="card-meta">
+              <span class="r-sk r-sk-pill"></span>
+              <span class="r-sk r-sk-time"></span>
+            </div>
+            <div class="card-actions">
+              <span class="r-sk r-sk-btn"></span>
+            </div>
+          </article>
+        }
+      </section>
+    } @else if (filteredMatches().length > 0) {
       <section class="matches-grid" aria-label="Cricket matches">
         @for (match of filteredMatches(); track match.id) {
           <article class="match-card">

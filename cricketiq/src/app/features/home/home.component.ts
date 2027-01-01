@@ -43,7 +43,13 @@ export class HomeComponent implements OnInit {
   readonly downloadErrorMatchId = signal<string | null>(null);
   readonly paymentMatch = signal<CricketMatch | null>(null);
   readonly loadedMatches = signal<CricketMatch[]>([]);
+  readonly matchesReady = signal(false);
   readonly failedLogos = signal<Record<string, boolean>>({});
+  readonly isBannerLoading = computed(
+    () =>
+      !this.matchesReady() ||
+      (!this.cashfree.isLocalEnvironment() && !this.adminContent.storageReady()),
+  );
 
   readonly bannerConfig = this.adminContent.homeBanner;
 
@@ -129,14 +135,32 @@ export class HomeComponent implements OnInit {
   });
 
   readonly bannerMatches = computed<CricketMatch[]>(() => {
-    const primary = this.activeBannerMatch();
+    const loaded = this.loadedMatches();
+    if (loaded.length === 0) {
+      return [];
+    }
+
+    const selectedId = this.bannerConfig().matchId?.trim();
+    const visibleUpcoming = filterVisibleMatches(
+      loaded,
+      this.adminContent.hiddenLeagues(),
+      this.adminContent.hiddenMatchIds(),
+      this.adminContent.allowedLeagues(),
+      this.adminContent.restrictToAllowedLeagues(),
+    ).filter((m) => m.status === 'Upcoming');
+
+    const primary =
+      (selectedId ? loaded.find((m) => m.id === selectedId) : undefined) ??
+      visibleUpcoming[0];
+    if (!primary) {
+      return [];
+    }
+
     if (this.bannerConfig().bannerCount !== 2) {
       return [primary];
     }
 
-    const loaded = this.loadedMatches();
     const secondId = this.bannerConfig().secondaryMatchId?.trim();
-
     if (secondId && secondId !== primary.id) {
       const explicitSecond = loaded.find((m) => m.id === secondId);
       if (explicitSecond) {
@@ -144,19 +168,8 @@ export class HomeComponent implements OnInit {
       }
     }
 
-    const visibleUpcoming = filterVisibleMatches(
-      loaded,
-      this.adminContent.hiddenLeagues(),
-      this.adminContent.hiddenMatchIds(),
-      this.adminContent.allowedLeagues(),
-      this.adminContent.restrictToAllowedLeagues(),
-    ).filter((m) => m.status === 'Upcoming' && m.id !== primary.id);
-
-    if (visibleUpcoming.length > 0) {
-      return [primary, visibleUpcoming[0]];
-    }
-
-    return [primary];
+    const nextUpcoming = visibleUpcoming.find((m) => m.id !== primary.id);
+    return nextUpcoming ? [primary, nextUpcoming] : [primary];
   });
 
   readonly bannerDateLabel = computed(() => this.getMatchDateLabel(this.activeBannerMatch()));
@@ -269,6 +282,7 @@ export class HomeComponent implements OnInit {
 
   onMatchesLoaded(matches: CricketMatch[]): void {
     this.loadedMatches.set(matches);
+    this.matchesReady.set(true);
     if (!this.handledReturn && this.pendingReturnOrderId) {
       const pending = this.pendingReturnOrderId;
       this.pendingReturnOrderId = null;

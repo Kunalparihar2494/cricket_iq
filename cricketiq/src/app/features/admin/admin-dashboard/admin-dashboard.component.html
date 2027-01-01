@@ -458,7 +458,7 @@
               @if (bannerPreviewMatch(); as pm) {
                 <span>{{ pm.homeTeam.name }} vs {{ pm.awayTeam.name }}</span>
               } @else {
-                <span>Sydney Thunder vs Melbourne Renegades (Fallback)</span>
+                <span>No upcoming match scheduled</span>
               }
             </div>
             @if (bannerDraft().bannerCount === 2) {

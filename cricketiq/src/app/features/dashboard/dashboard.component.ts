@@ -56,6 +56,7 @@ export class DashboardComponent implements OnInit {
   readonly matchesSource = signal<CricketMatch[]>(this.matchData.getManualScheduleMatches());
   readonly dataMode = signal<'live' | 'local'>('local');
   readonly isLoading = signal(false);
+  readonly isInitialLoading = signal(true);
   readonly lastUpdated = signal('Manual JSON');
 
   readonly selectedLeague = signal('');
@@ -97,6 +98,9 @@ export class DashboardComponent implements OnInit {
   );
 
   readonly matchCountLabel = computed(() => {
+    if (this.isInitialLoading()) {
+      return 'Loading matches...';
+    }
     const count = this.filteredMatches().length;
     return count === 1 ? '1 upcoming match' : `${count} upcoming matches`;
   });
@@ -159,6 +163,7 @@ export class DashboardComponent implements OnInit {
       this.useLocalSample('Showing manual schedule JSON.');
     } finally {
       this.isLoading.set(false);
+      this.isInitialLoading.set(false);
     }
   }
 
@@ -169,6 +174,7 @@ export class DashboardComponent implements OnInit {
     this.dataMode.set('local');
     this.lastUpdated.set('Manual JSON');
     this.apiNotice.set(notice);
+    this.isInitialLoading.set(false);
   }
 
   private isLocalEnvironment(): boolean {

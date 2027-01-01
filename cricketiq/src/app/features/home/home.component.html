@@ -21,6 +21,38 @@
       </div>
 
       <!-- Featured Match Card(s) -->
+      @if (isBannerLoading()) {
+        <div class="featured-cards-wrap">
+          <div class="featured-card featured-skeleton" role="status" aria-live="polite" aria-label="Loading featured match">
+            <div class="featured-top">
+              <span class="sk-bar sk-badge"></span>
+              <span class="sk-bar sk-league"></span>
+            </div>
+            <div class="sk-matchup">
+              <div class="sk-team">
+                <span class="sk-circle"></span>
+                <span class="sk-bar sk-name"></span>
+              </div>
+              <span class="sk-vs"></span>
+              <div class="sk-team sk-team-away">
+                <span class="sk-bar sk-name"></span>
+                <span class="sk-circle"></span>
+              </div>
+            </div>
+            <div class="sk-meta">
+              <span class="sk-bar sk-meta-pill"></span>
+              <span class="sk-bar sk-meta-pill"></span>
+            </div>
+            <div class="sk-cta-box">
+              <div class="sk-cta-text">
+                <span class="sk-bar sk-cta-title"></span>
+                <span class="sk-bar sk-cta-sub"></span>
+              </div>
+              <span class="sk-bar sk-cta-btn"></span>
+            </div>
+          </div>
+        </div>
+      } @else {
       <div class="featured-cards-wrap" [class.two-banners]="bannerMatches().length > 1">
         @for (bannerMatch of bannerMatches(); track bannerMatch.id; let idx = $index) {
           <article
@@ -140,8 +172,14 @@
               <p class="card-error" role="alert">{{ downloadError() }}</p>
             }
           </article>
+        } @empty {
+          <article class="featured-card" style="text-align:center; padding-block:2.2rem;">
+            <p style="font-size:1.05rem; font-weight:800; color:#0b1a33;">No featured match scheduled right now</p>
+            <p style="font-size:0.9rem; color:#475569; margin-block-start:0.35rem;">Check upcoming match reports below for the latest fixtures.</p>
+          </article>
         }
       </div>
+      }
 
       <ng-template #teamEmblem let-team let-league="league">
         @if (getFlagCode(team.name); as flag) {
