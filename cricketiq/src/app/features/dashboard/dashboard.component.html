@@ -13,21 +13,15 @@
             <h1>Upcoming Match Reports</h1>
           }
           <p class="subtitle">
-            Updated {{ lastUpdated() }} &middot; {{ matchCountLabel() }}
             @if (dataMode() === 'live') {
-              &middot; {{ dateBracketLabel }}
-            }
-            <span
-              class="source-badge"
-              [class.source-live]="dataMode() === 'live'"
-            >
-              @if (dataMode() === 'live') {
+              Updated {{ lastUpdated() }} &middot; {{ matchCountLabel() }} &middot; {{ dateBracketLabel }}
+              <span class="source-badge source-live">
                 <span class="source-dot" aria-hidden="true"></span>
                 Live API
-              } @else {
-                Local JSON
-              }
-            </span>
+              </span>
+            } @else {
+              {{ matchCountLabel() }}
+            }
           </p>
         </div>
 
